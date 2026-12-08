@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Прототип: автомат карточки действия</title>
+  <style>
+    :root { color-scheme: light; --ink: #17202a; --muted: #637083; --line: #dce2ea; --accent: #3157d5; --soft: #f4f6fa; --ok: #146c43; --warn: #8a4b00; --bad: #a32929; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
+    main { width: min(1240px, calc(100% - 32px)); margin: 0 auto; padding: 36px 0 64px; }
+    h1 { margin: 8px 0 12px; font-size: clamp(28px, 4vw, 42px); line-height: 1.15; }
+    h2 { margin: 0 0 14px; font-size: 21px; }
+    h3 { margin: 0 0 10px; font-size: 16px; }
+    p { margin: 8px 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92em; }
+    button { padding: 9px 13px; border: 1px solid #b8c2d1; border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer; font: inherit; }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { color: var(--bad); }
+    .prototype { display: inline-block; padding: 4px 9px; border-radius: 999px; background: #fff0d6; color: var(--warn); font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+    .lead { max-width: 920px; color: var(--muted); font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .panel { margin-top: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .panel.soft { background: var(--soft); }
+    .full { grid-column: 1 / -1; }
+    .controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+    .field { margin: 10px 0; }
+    .field > span, .label { display: block; color: var(--muted); font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .035em; }
+    .value { margin-top: 3px; }
+    .notice { min-height: 26px; margin-top: 12px; color: var(--accent); font-weight: 600; }
+    .state { display: inline-block; padding: 2px 8px; border-radius: 5px; background: #e9edfa; color: #29459f; font-weight: 650; }
+    .state.pending { background: #fff0d6; color: var(--warn); }
+    .state.confirmed { background: #e3f3e9; color: var(--ok); }
+    .state.rejected, .state.expired, .state.denied, .state.replaced { background: #f7e6e6; color: var(--bad); }
+    .event { padding: 9px 0; border-top: 1px solid var(--line); }
+    .event:first-child { border-top: 0; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+    .tabs button.active { border-color: var(--accent); background: #e9edfa; color: var(--accent); }
+    .walkthrough { display: none; }
+    .walkthrough.active { display: block; }
+    .walkthrough .controls { align-items: flex-start; }
+    .walkthrough .step { max-width: 230px; text-align: left; }
+    .walkthrough .step.current { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .walkthrough .step.done { color: var(--muted); background: var(--soft); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--muted); }
+    .empty, .small { color: var(--muted); }
+    .small { font-size: 14px; }
+    .ok { color: var(--ok); font-weight: 650; }
+    .bad { color: var(--bad); font-weight: 650; }
+    .scroll { overflow-x: auto; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .full { grid-column: auto; } main { padding-top: 22px; } }
+  </style>
+</head>
+<body>
+<main>
+  <span class="prototype">ЧЕРНОВОЙ ПРОТОТИП · НЕ РЕАЛИЗАЦИЯ</span>
+  <h1>Автомат карточки действия</h1>
+  <p class="lead">Какой автомат <code>prepare_* → живая карточка → execute_action</code> гарантирует явное подтверждение и не даёт повторному ответу исполнить действие второй раз?</p>
+  <p>Нажимайте кнопки в любом порядке или проходите готовые сценарии. После каждого шага видны состояние карточек, вызовы модели и кода, ключ идемпотентности, изменения моков, политика, аудит и события фронтенду.</p>
+
+  <section class="panel soft">
+    <h2>Свободное исследование</h2>
+    <div class="controls">
+      <button data-event="prepare" data-kind="tariff" class="primary">Подготовить смену тарифа</button>
+      <button data-event="prepare" data-kind="service">Подготовить услугу</button>
+      <button data-event="prepare" data-kind="contacts">Подготовить контакты</button>
+      <button data-event="text" data-kind="yes">Текст: «да»</button>
+      <button data-event="text" data-kind="no">Текст: «нет»</button>
+      <button data-event="text" data-kind="operator">Текст: «оператор»</button>
+      <button data-event="text" data-kind="topic">Другой вопрос</button>
+      <button data-event="button" data-kind="yes">Кнопка текущей карточки: «да»</button>
+      <button data-event="button" data-kind="no">Кнопка текущей карточки: «нет»</button>
+      <button data-event="failure">Следующее исполнение: сбой сети</button>
+      <button data-event="advance">Прошла 121 секунда</button>
+      <button data-event="race">Одновременно «да» и «нет»</button>
+      <button data-event="reset">Начать заново</button>
+    </div>
+    <div id="notice" class="notice" aria-live="polite"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Текущее состояние</h2>
+      <div class="field"><span>Живая карточка</span><div id="active-card" class="value"></div></div>
+      <div class="field"><span>Последняя карточка</span><div id="last-card" class="value"></div></div>
+      <div class="field"><span>Часы стенда</span><div id="clock" class="value"></div></div>
+      <div class="field"><span>Следующий сбой</span><div id="failure-state" class="value"></div></div>
+      <div class="field"><span>Модель видит</span><div class="value"><code>prepare_tariff_change</code>, <code>prepare_toggle_service</code>, <code>prepare_contacts_update</code>, <code>create_ticket</code></div></div>
+      <div class="field"><span>Модель никогда не видит</span><div class="value bad"><code>execute_action</code></div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Данные REST-моков</h2>
+      <div class="field"><span>Тариф</span><div id="mock-tariff" class="value"></div></div>
+      <div class="field"><span>Музыка</span><div id="mock-service" class="value"></div></div>
+      <div class="field"><span>Телефон</span><div id="mock-phone" class="value"></div></div>
+      <div class="field"><span>Заявки оператору</span><div id="mock-tickets" class="value"></div></div>
+      <div class="field"><span>Запуски модели / вызовы execute_action / записи REST</span><div id="counts" class="value"></div></div>
+    </section>
+
+    <section class="panel full scroll">
+      <h2>Карточки сессии</h2>
+      <div id="cards"></div>
+    </section>
+
+    <section class="panel">
+      <h2>SSE-события</h2>
+      <div id="events"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Аудит</h2>
+      <div id="audit"></div>
+      <p class="small">В записях нет текста реплик. Успешное действие несёт <code>before</code>, <code>after</code> и ключ.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Решения политики</h2>
+      <div id="policy"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Вызовы MCP и REST</h2>
+      <div id="calls"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Готовые сценарии</h2>
+    <p class="small">Переключение вкладки сбрасывает стенд. Нажимайте шаги слева направо; подсвечен следующий.</p>
+    <div id="tabs" class="tabs"></div>
+    <div id="walkthroughs"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Проверяемый контракт</h2>
+    <div class="grid">
+      <div>
+        <h3>Состояния и повторы</h3>
+        <p><code>pending</code> — живая карточка. Первое «да» атомарно переводит её в <code>confirmed</code>; согласие дальше не меняется. Исполнение — отдельная попытка кода, а не новый переход согласия.</p>
+        <p>Повторное «да» после успеха читает сохранённый результат и пишет <code>duplicate_suppressed</code>. После неудачи ключ свободен: явное «да» повторяет только <code>Execute</code>. «Нет» и эскалация переводят ожидание в <code>rejected</code>; новая карточка заменяет прежнюю; истёкшая становится <code>expired</code>.</p>
+        <p>Другой вопрос обрабатывается отдельно и не продлевает TTL. Кнопка привязана к <code>session_id + pending_id</code> и использует тот же код, что текстовый ответ.</p>
+      </div>
+      <div>
+        <h3>Граница exactly-once</h3>
+        <p>Атомарный переход из <code>pending</code> пропускает только одно решение. Ключ <code>action:pending_id</code> подавляет повтор исполнения. Для тарифа повтор отсекает ещё и биллинг.</p>
+        <p>Заготовка не обещает распределённый exactly-once при падении между успешным REST и сохранением результата для услуги или контактов. Outbox в этот маршрут не входит.</p>
+        <p>Бизнес-отказы не повторяются автоматически: <code>daily_limit → server_limit</code>, остальные ошибки исполнения → <code>error</code>. Неожиданный инфраструктурный сбой даёт SSE <code>error</code>.</p>
+      </div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Участник</th><th>Роль</th><th>Чего не делает</th></tr></thead>
+        <tbody>
+          <tr><td>Модель</td><td>Вызывает <code>prepare_*</code>; в обычной эскалации может вызвать <code>create_ticket</code>.</td><td>Не классифицирует ответ на карточку и никогда не вызывает <code>execute_action</code>.</td></tr>
+          <tr><td>Оркестратор и PEP</td><td>Проверяет TTL, проводит <code>Prepare → ConfirmCard → Execute</code>, атомарно фиксирует решение и вызывает код исполнения.</td><td>Не делегирует подтверждение модели и не исполняет без живой или ранее подтверждённой карточки.</td></tr>
+          <tr><td>Action-MCP и REST</td><td>Нормализуют подготовку, исполняют одно действие, для тарифа дополнительно дедуплицируют по ключу.</td><td><code>prepare_*</code> не меняет данные абонента.</td></tr>
+          <tr><td>Аудит</td><td>Фиксирует исходы, <code>before/after</code>, ключ, отказы и эскалацию.</td><td>Не хранит текст переписки и не заменяет состояние карточки.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const CardMachine = (() => {
+  const definitions = {
+    tariff: {
+      action: "tariff_change", tool: "prepare_tariff_change", title: "Базовый → Семейный",
+      details: { tariff: "Семейный" }, endpoint: "POST /mock/billing/tariff-change"
+    },
+    service: {
+      action: "service_toggle", tool: "prepare_toggle_service", title: "Музыка: выкл → вкл",
+      details: { service: "Музыка", enabled: true }, endpoint: "POST /mock/crm/toggle-service"
+    },
+    contacts: {
+      action: "contacts_update", tool: "prepare_contacts_update", title: "Новый телефон: +7 999 000-00-00",
+      details: { phone: "+7 999 000-00-00" }, endpoint: "POST /mock/crm/contacts"
+    }
+  };
+
+  function initial() {
+    return {
+      now: 0, ttl: 120, cards: [], activeId: null, lastCardId: null, nextCard: 1, nextTicket: 104,
+      mocks: { tariff: "Базовый", music: false, phone: "+7 900 111-22-33", tickets: 0 },
+      idempotency: {}, pendingFailure: false, modelRuns: 0,
+      mcpCalls: [], restCalls: [], policyEvents: [], audit: [], events: [],
+      notice: "Сначала подготовьте карточку: модель может предложить изменение, но не исполнить его."
+    };
+  }
+
+  function clone(state) {
+    return JSON.parse(JSON.stringify(state));
+  }
+
+  function cardById(state, id) {
+    return state.cards.find(card => card.id === id) || null;
+  }
+
+  function activeCard(state) {
+    return state.activeId ? cardById(state, state.activeId) : null;
+  }
+
+  function reply(state, text) {
+    state.events.push({ type: "reply", text });
+    state.events.push({ type: "done" });
+  }
+
+  function fail(state, text) {
+    state.events.push({ type: "error", text });
+    state.events.push({ type: "done" });
+  }
+
+  function audit(state, outcome, card, extra = {}) {
+    state.audit.push({ outcome, pending_id: card ? card.id : "—", ...extra });
+  }
+
+  function expire(state, card) {
+    card.state = "expired";
+    if (state.activeId === card.id) state.activeId = null;
+    audit(state, "expired", card);
+    state.notice = `${card.id}: срок истёк, подтверждение и исполнение запрещены.`;
+    reply(state, "Срок подтверждения истёк. Повторите запрос, чтобы подготовить новую карточку.");
+  }
+
+  function expired(state, card) {
+    return state.now >= card.expiresAt;
+  }
+
+  function prepare(state, kind) {
+    const definition = definitions[kind];
+    state.modelRuns += 1;
+    state.mcpCalls.push({ caller: "модель", name: definition.tool, pending_id: "—" });
+    state.policyEvents.push({ action: "Prepare", pending_id: "после Allow", decision: "Allow" });
+    const previous = activeCard(state);
+    if (previous) previous.state = "replaced";
+    const id = `p_demo${String(state.nextCard++).padStart(2, "0")}`;
+    const card = {
+      id, kind, action: definition.action, title: definition.title, details: { ...definition.details },
+      state: "pending", createdAt: state.now, expiresAt: state.now + state.ttl, attempts: 0
+    };
+    state.cards.push(card);
+    state.activeId = id;
+    state.lastCardId = id;
+    state.events.push({ type: "card", pending_id: id, card: { title: card.title, action: card.action, ttl_sec: state.ttl } });
+    state.events.push({ type: "done" });
+    state.notice = `${id}: карточка создана, данные моков не изменились. Ход завершён без редактора.`;
+  }
+
+  function execute(state, card) {
+    const key = `${card.action}:${card.id}`;
+    if (state.idempotency[key]) {
+      audit(state, "duplicate_suppressed", card, { key });
+      state.notice = `${card.id}: сохранённый успех найден по ${key}; Execute и REST не вызывались.`;
+      reply(state, "Эта операция уже исполнена — повтор не выполнялся.");
+      return;
+    }
+    state.policyEvents.push({ action: "Execute", pending_id: card.id, decision: "Allow" });
+    card.attempts += 1;
+    state.mcpCalls.push({ caller: "код", name: "execute_action", pending_id: card.id });
+    if (state.pendingFailure) {
+      state.pendingFailure = false;
+      audit(state, "error", card, { key, detail: "infrastructure_failure" });
+      state.notice = `${card.id}: сбой исполнения; карточка осталась confirmed, ключ ${key} не занят.`;
+      fail(state, "Не удалось выполнить операцию из-за сбоя связи. Повторите «да» для новой попытки.");
+      return;
+    }
+    const definition = definitions[card.kind];
+    const before = card.kind === "tariff" ? state.mocks.tariff : card.kind === "service" ? state.mocks.music : state.mocks.phone;
+    if (card.kind === "tariff") state.mocks.tariff = card.details.tariff;
+    if (card.kind === "service") state.mocks.music = card.details.enabled;
+    if (card.kind === "contacts") state.mocks.phone = card.details.phone;
+    const after = card.kind === "tariff" ? state.mocks.tariff : card.kind === "service" ? state.mocks.music : state.mocks.phone;
+    state.restCalls.push({ endpoint: definition.endpoint, pending_id: card.id, key });
+    state.idempotency[key] = { outcome: "executed", before, after };
+    audit(state, "executed", card, { key, before, after });
+    state.notice = `${card.id}: действие исполнено один раз; результат сохранён по ${key}.`;
+    reply(state, "Готово.");
+  }
+
+  function confirmAndExecute(state, card) {
+    if (!card) {
+      state.notice = "Нет карточки, к которой можно привязать «да». Исполнение не вызывалось.";
+      reply(state, "Карточка не найдена или истекла.");
+      return;
+    }
+    if (card.state === "pending" && expired(state, card)) {
+      expire(state, card);
+      return;
+    }
+    if (card.state === "pending") {
+      state.policyEvents.push({ action: "ConfirmCard", pending_id: card.id, decision: "Allow" });
+      card.state = "confirmed";
+      if (state.activeId === card.id) state.activeId = null;
+      state.notice = `${card.id}: первое «да» атомарно зафиксировало confirmed.`;
+    } else if (card.state !== "confirmed") {
+      state.notice = `${card.id}: состояние ${card.state} не допускает исполнение.`;
+      reply(state, "Карточка не найдена или истекла.");
+      return;
+    }
+    execute(state, card);
+  }
+
+  function reject(state, card) {
+    if (!card || card.state !== "pending") {
+      state.notice = card ? `${card.id}: переход ${card.state} → rejected запрещён, ничего не изменилось.` : "Нет живой карточки для отмены.";
+      reply(state, card && card.state === "confirmed" ? "Действие уже подтверждено. Возврат оформляется как новый запрос." : "Карточка не найдена или истекла.");
+      return;
+    }
+    if (expired(state, card)) {
+      expire(state, card);
+      return;
+    }
+    card.state = "rejected";
+    if (state.activeId === card.id) state.activeId = null;
+    audit(state, "rejected_by_user", card);
+    state.notice = `${card.id}: отказ пользователя зафиксирован, execute_action не вызывался.`;
+    reply(state, "Отменяю, ничего не менял.");
+  }
+
+  function operator(state, card) {
+    if (!card || card.state !== "pending") {
+      state.notice = "Эскалация по карточке возможна только из pending.";
+      reply(state, "Карточка не найдена или истекла.");
+      return;
+    }
+    if (expired(state, card)) {
+      expire(state, card);
+      return;
+    }
+    card.state = "rejected";
+    if (state.activeId === card.id) state.activeId = null;
+    const ticket = `T-${state.nextTicket++}`;
+    state.mcpCalls.push({ caller: "код", name: "create_ticket", pending_id: card.id });
+    state.restCalls.push({ endpoint: "POST /mock/tickets/create", pending_id: card.id, key: "без ключа действия" });
+    state.mocks.tickets += 1;
+    audit(state, "escalated", card, { detail: ticket });
+    state.notice = `${card.id}: ожидание закрыто как rejected; создана заявка ${ticket}, execute_action не вызывался.`;
+    reply(state, `Передал обращение оператору. Номер заявки: ${ticket}.`);
+  }
+
+  function topic(state) {
+    const card = activeCard(state);
+    if (card && expired(state, card)) expire(state, card);
+    state.modelRuns += 1;
+    state.events.push({ type: "plan", agents: ["data — Проверить баланс"], dropped: [] });
+    state.notice = card && card.state === "pending" ? `${card.id}: другой вопрос обработан, карточка осталась живой без продления TTL.` : "Другой вопрос обработан обычным ходом.";
+    reply(state, "Ваш баланс — 320 ₽.");
+  }
+
+  function reduce(current, event) {
+    if (event.type === "reset") return initial();
+    const state = clone(current);
+    state.events = [];
+    if (event.type === "prepare") prepare(state, event.kind);
+    if (event.type === "text" && event.kind === "yes") confirmAndExecute(state, activeCard(state) || cardById(state, state.lastCardId));
+    if (event.type === "text" && event.kind === "no") reject(state, activeCard(state) || cardById(state, state.lastCardId));
+    if (event.type === "text" && event.kind === "operator") operator(state, activeCard(state));
+    if (event.type === "text" && event.kind === "topic") topic(state);
+    if (event.type === "button" && event.kind === "yes") confirmAndExecute(state, cardById(state, event.id || state.activeId || state.lastCardId));
+    if (event.type === "button" && event.kind === "no") reject(state, cardById(state, event.id || state.activeId || state.lastCardId));
+    if (event.type === "failure") {
+      state.pendingFailure = true;
+      state.notice = "Следующая неудачная попытка не займёт ключ; после неё можно повторить «да».";
+    }
+    if (event.type === "advance") {
+      state.now += 121;
+      state.notice = "Часы переведены на 121 секунду. Состояние изменится при обращении к карточке.";
+    }
+    if (event.type === "race") {
+      const card = activeCard(state);
+      if (!card) {
+        state.notice = "Для гонки сначала подготовьте карточку.";
+        reply(state, "Карточка не найдена или истекла.");
+      } else {
+        confirmAndExecute(state, card);
+        reject(state, card);
+        state.notice = `${card.id}: гонка сериализована атомарным переходом; победило первое «да», позднее «нет» ничего не изменило.`;
+      }
+    }
+    return state;
+  }
+
+  return { initial, reduce, definitions };
+})();
+
+const scenarios = [
+  {
+    title: "Успех и повтор",
+    description: "Первое «да» меняет тариф один раз. Второе находит сохранённый результат и пишет duplicate_suppressed без Execute и REST.",
+    steps: [
+      ["Подготовить тариф", { type: "prepare", kind: "tariff" }],
+      ["Первое «да»", { type: "text", kind: "yes" }],
+      ["Повторное «да»", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "Отказ пользователя",
+    description: "«Нет» закрывает ожидание. Последующее «да» не может оживить rejected-карточку.",
+    steps: [
+      ["Подготовить тариф", { type: "prepare", kind: "tariff" }],
+      ["«Нет»", { type: "text", kind: "no" }],
+      ["«Да» после отказа", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "Оператор",
+    description: "Просьба позвать человека закрывает карточку, создаёт заявку и не исполняет подготовленное действие.",
+    steps: [
+      ["Подготовить услугу", { type: "prepare", kind: "service" }],
+      ["«Оператор»", { type: "text", kind: "operator" }],
+      ["«Да» после эскалации", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "Тема и замена",
+    description: "Другой вопрос оставляет первую карточку живой. Новая подготовка заменяет её; старая кнопка не исполняет действие, а текущее «да» включает услугу.",
+    steps: [
+      ["Карточка тарифа", { type: "prepare", kind: "tariff" }],
+      ["Спросить баланс", { type: "text", kind: "topic" }],
+      ["Новая карточка услуги", { type: "prepare", kind: "service" }],
+      ["Старая кнопка тарифа: «да»", { type: "button", kind: "yes", id: "p_demo01" }],
+      ["«Да» на услугу", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "TTL",
+    description: "После 121 секунды «да» переводит карточку в expired. Подтверждение, Execute и REST не вызываются.",
+    steps: [
+      ["Подготовить контакты", { type: "prepare", kind: "contacts" }],
+      ["Прошла 121 секунда", { type: "advance" }],
+      ["«Да» после TTL", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "Сбой и повтор",
+    description: "Согласие сохраняется после сбоя сети, а ключ остаётся свободным. Второе «да» повторяет Execute и успешно меняет контакты.",
+    steps: [
+      ["Подготовить контакты", { type: "prepare", kind: "contacts" }],
+      ["Включить сбой сети", { type: "failure" }],
+      ["Первое «да»: сбой", { type: "text", kind: "yes" }],
+      ["Второе «да»: успех", { type: "text", kind: "yes" }]
+    ]
+  },
+  {
+    title: "Решение кнопкой",
+    description: "Кнопка использует конкретный pending_id и тот же автомат. Повторный клик возвращает duplicate_suppressed.",
+    steps: [
+      ["Подготовить тариф", { type: "prepare", kind: "tariff" }],
+      ["Кнопка «да»", { type: "button", kind: "yes", id: "p_demo01" }],
+      ["Повторный клик «да»", { type: "button", kind: "yes", id: "p_demo01" }]
+    ]
+  },
+  {
+    title: "Гонка «да» и «нет»",
+    description: "Два решения конкурируют за одну pending-карточку. Атомарный переход пропускает только первое; позднее «нет» не отменяет confirmed и не меняет данные повторно.",
+    steps: [
+      ["Подготовить тариф", { type: "prepare", kind: "tariff" }],
+      ["Одновременно «да» и «нет»", { type: "race" }]
+    ]
+  }
+];
+
+let state = CardMachine.initial();
+let currentScenario = 0;
+let currentStep = 0;
+
+const byId = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const stateBadge = value => `<span class="state ${esc(value)}">${esc(value)}</span>`;
+const list = (items, render, empty = "Пока пусто") => items.length ? items.map(render).join("") : `<p class="empty">${empty}</p>`;
+
+function cardLabel(card) {
+  if (!card) return '<span class="empty">Нет</span>';
+  return `<strong>${esc(card.id)}</strong> ${stateBadge(card.state)}<br>${esc(card.title)}`;
+}
+
+function render() {
+  const active = state.activeId ? state.cards.find(card => card.id === state.activeId) : null;
+  const last = state.lastCardId ? state.cards.find(card => card.id === state.lastCardId) : null;
+  byId("notice").textContent = state.notice;
+  byId("active-card").innerHTML = cardLabel(active);
+  byId("last-card").innerHTML = cardLabel(last);
+  byId("clock").textContent = `${state.now} с; TTL новой карточки — ${state.ttl} с`;
+  byId("failure-state").innerHTML = state.pendingFailure ? '<span class="bad">Сбой сети включён</span>' : "Нет";
+  byId("mock-tariff").textContent = state.mocks.tariff;
+  byId("mock-service").textContent = state.mocks.music ? "Включена" : "Выключена";
+  byId("mock-phone").textContent = state.mocks.phone;
+  byId("mock-tickets").textContent = state.mocks.tickets;
+  const executions = state.mcpCalls.filter(call => call.name === "execute_action").length;
+  byId("counts").textContent = `${state.modelRuns} / ${executions} / ${state.restCalls.length}`;
+  byId("cards").innerHTML = list(state.cards, () => "", '<p class="empty">Карточек ещё нет</p>') + (state.cards.length ? `<table><thead><tr><th>ID</th><th>Действие</th><th>Состояние</th><th>Истекает</th><th>Попытки</th><th>Ключ</th></tr></thead><tbody>${state.cards.map(card => {
+    const key = `${card.action}:${card.id}`;
+    return `<tr><td><code>${esc(card.id)}</code></td><td>${esc(card.title)}<br><code>${esc(card.action)}</code></td><td>${stateBadge(card.state)}</td><td>${card.expiresAt} с</td><td>${card.attempts}</td><td><code>${esc(key)}</code><br>${state.idempotency[key] ? '<span class="ok">успех сохранён</span>' : '<span class="empty">не занят</span>'}</td></tr>`;
+  }).join("")}</tbody></table>` : "");
+  byId("events").innerHTML = list(state.events, event => `<div class="event"><code>${esc(event.type)}</code> — ${esc(event.text || event.pending_id || (event.agents || []).join(", ") || "конец хода")}</div>`, "Нет событий последнего шага");
+  byId("audit").innerHTML = list(state.audit, item => `<div class="event"><strong>${esc(item.outcome)}</strong> · ${esc(item.pending_id)}<br><span class="small">${esc(item.key || item.detail || "")}${item.before !== undefined ? ` · ${esc(JSON.stringify(item.before))} → ${esc(JSON.stringify(item.after))}` : ""}</span></div>`);
+  byId("policy").innerHTML = list(state.policyEvents, item => `<div class="event"><code>${esc(item.action)}</code> · ${esc(item.pending_id)} · <span class="ok">${esc(item.decision)}</span></div>`);
+  const calls = [
+    ...state.mcpCalls.map(call => ({ title: `${call.caller}: ${call.name}`, detail: call.pending_id })),
+    ...state.restCalls.map(call => ({ title: call.endpoint, detail: `${call.pending_id} · ${call.key}` }))
+  ];
+  byId("calls").innerHTML = list(calls, call => `<div class="event"><strong>${esc(call.title)}</strong><br><span class="small">${esc(call.detail)}</span></div>`);
+  document.querySelectorAll(".walkthrough").forEach((element, scenarioIndex) => {
+    element.querySelectorAll(".step").forEach((button, stepIndex) => {
+      button.classList.toggle("current", scenarioIndex === currentScenario && stepIndex === currentStep);
+      button.classList.toggle("done", scenarioIndex === currentScenario && stepIndex < currentStep);
+    });
+  });
+}
+
+function dispatch(event) {
+  state = CardMachine.reduce(state, event);
+  render();
+}
+
+function selectScenario(index) {
+  currentScenario = index;
+  currentStep = 0;
+  state = CardMachine.initial();
+  state.notice = scenarios[index].description;
+  document.querySelectorAll("#tabs button").forEach((button, buttonIndex) => button.classList.toggle("active", buttonIndex === index));
+  document.querySelectorAll(".walkthrough").forEach((element, elementIndex) => element.classList.toggle("active", elementIndex === index));
+  render();
+}
+
+function buildWalkthroughs() {
+  const tabs = byId("tabs");
+  const walkthroughs = byId("walkthroughs");
+  scenarios.forEach((scenario, scenarioIndex) => {
+    const tab = document.createElement("button");
+    tab.textContent = scenario.title;
+    tab.addEventListener("click", () => selectScenario(scenarioIndex));
+    tabs.appendChild(tab);
+    const section = document.createElement("div");
+    section.className = "walkthrough";
+    const description = document.createElement("p");
+    description.textContent = scenario.description;
+    section.appendChild(description);
+    const controls = document.createElement("div");
+    controls.className = "controls";
+    scenario.steps.forEach(([label, event], stepIndex) => {
+      const button = document.createElement("button");
+      button.className = "step";
+      button.textContent = `${stepIndex + 1}. ${label}`;
+      button.addEventListener("click", () => {
+        if (scenarioIndex !== currentScenario || stepIndex !== currentStep) {
+          state.notice = "Нажмите подсвеченный следующий шаг или начните сценарий заново переключением вкладки.";
+          render();
+          return;
+        }
+        dispatch(event);
+        currentStep += 1;
+        render();
+      });
+      controls.appendChild(button);
+    });
+    section.appendChild(controls);
+    walkthroughs.appendChild(section);
+  });
+}
+
+document.querySelectorAll("[data-event]").forEach(button => {
+  button.addEventListener("click", () => {
+    const type = button.dataset.event;
+    if (type === "reset") {
+      currentStep = 0;
+      dispatch({ type: "reset" });
+      return;
+    }
+    dispatch({ type, kind: button.dataset.kind });
+  });
+});
+
+buildWalkthroughs();
+selectScenario(0);
+</script>
+</body>
+</html>
