@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Прототип: контракт одного хода AI-оператора</title>
+  <style>
+    :root { color-scheme: light; --ink: #17202a; --muted: #637083; --line: #dce2ea; --accent: #3157d5; --soft: #f4f6fa; --ok: #146c43; --warn: #8a4b00; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
+    main { width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 36px 0 64px; }
+    h1 { margin: 8px 0 12px; font-size: clamp(28px, 4vw, 42px); line-height: 1.15; }
+    h2 { margin: 0 0 14px; font-size: 21px; }
+    h3 { margin: 0 0 10px; font-size: 16px; }
+    p { margin: 8px 0; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    code { font-size: .92em; }
+    pre { margin: 8px 0 0; padding: 12px; overflow: auto; white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+    button, select { font: inherit; }
+    button { padding: 9px 13px; border: 1px solid #b8c2d1; border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer; }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    select { max-width: 100%; padding: 9px; border: 1px solid #b8c2d1; border-radius: 8px; background: #fff; }
+    .prototype { display: inline-block; padding: 4px 9px; border-radius: 999px; background: #fff0d6; color: var(--warn); font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+    .lead { max-width: 850px; color: var(--muted); font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .panel { margin-top: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .panel.soft { background: var(--soft); }
+    .full { grid-column: 1 / -1; }
+    .controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+    .field { margin: 10px 0; }
+    .field > span, .label { display: block; color: var(--muted); font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .035em; }
+    .value { margin-top: 3px; }
+    .notice { min-height: 26px; margin-top: 12px; color: var(--accent); font-weight: 600; }
+    .step { padding: 12px 0; border-top: 1px solid var(--line); }
+    .step:first-child { border-top: 0; padding-top: 0; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+    .tag { display: inline-block; padding: 2px 7px; border-radius: 5px; background: #e9edfa; color: #29459f; font-size: 13px; }
+    .tag.ok { background: #e3f3e9; color: var(--ok); }
+    .tag.warn { background: #fff0d6; color: var(--warn); }
+    .event { padding: 9px 0; border-top: 1px solid var(--line); }
+    .event:first-child { border-top: 0; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+    .tabs button.active { border-color: var(--accent); background: #e9edfa; color: var(--accent); }
+    .walkthrough { display: none; }
+    .walkthrough.active { display: block; }
+    .walkthrough .controls button.current { outline: 2px solid var(--accent); outline-offset: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--muted); }
+    .empty { color: var(--muted); font-style: italic; }
+    .small { color: var(--muted); font-size: 14px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .full { grid-column: auto; } main { padding-top: 22px; } }
+  </style>
+</head>
+<body>
+<main>
+  <span class="prototype">ЧЕРНОВОЙ ПРОТОТИП · НЕ РЕАЛИЗАЦИЯ</span>
+  <h1>Контракт одного хода</h1>
+  <p class="lead">Как связать планировщика, доменных агентов, редактора и SSE так, чтобы модель предлагала план и доклады, а допуск агентов, запуски, источники, карточка и исполнение оставались под контролем кода?</p>
+  <p>Выберите обращение и проходите ход по кнопкам. После каждого действия ниже видны план, решения гейта, отдельные запуски, задача редактора и события фронтенду.</p>
+
+  <section class="panel soft">
+    <h2>Свободное исследование</h2>
+    <label class="label" for="scenario">Обращение и ответ модели</label>
+    <select id="scenario"></select>
+    <div class="controls">
+      <button data-action="plan" class="primary">1. Получить Plan</button>
+      <button data-action="gate">2. Пройти гейт</button>
+      <button data-action="next">3. Запустить следующего агента</button>
+      <button data-action="finish">4. Завершить ход</button>
+      <button data-action="reset">Начать заново</button>
+    </div>
+    <div id="notice" class="notice" aria-live="polite"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Текущее состояние</h2>
+      <div class="field"><span>Сценарий</span><div id="current-scenario" class="value"></div></div>
+      <div class="field"><span>Реплика абонента</span><div id="message" class="value"></div></div>
+      <div class="field"><span>Этап</span><div id="phase" class="value"></div></div>
+      <div class="field"><span>Активная карточка</span><div id="card-state" class="value"></div></div>
+      <div class="field"><span>Неожиданный сбой</span><div id="failure-state" class="value"></div></div>
+      <div class="field"><span>Трейс решений кода</span><div id="trace" class="value"></div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Plan после structured output</h2>
+      <div id="raw-plan"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Гейт: что разрешено запустить</h2>
+      <div id="gated-plan"></div>
+    </section>
+
+    <section class="panel">
+      <h2>SSE-события хода</h2>
+      <div id="events"></div>
+      <p class="small">HTTP-адаптер <code>app/main.py</code> после <code>run_turn</code> отправляет <code>done</code>; исключение превращает в <code>error</code>, не обрывая поток молча.</p>
+    </section>
+
+    <section class="panel full">
+      <h2>Отдельные Runner.run доменных агентов</h2>
+      <div id="runs"></div>
+    </section>
+
+    <section class="panel full">
+      <h2>Редактор</h2>
+      <div id="editor"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Готовые сценарии</h2>
+    <p class="small">При переключении вкладки состояние сбрасывается. Нажимайте шаги слева направо; подсвечен следующий.</p>
+    <div id="tabs" class="tabs"></div>
+    <div id="walkthroughs"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Предлагаемый контракт</h2>
+    <div class="grid">
+      <div>
+        <h3>Структуры</h3>
+        <p><code>Step</code>: <code>agent</code> (входной алиас <code>agentName</code>), <code>task</code> (алиас <code>job</code>), <code>why=""</code>, <code>action=false</code>.</p>
+        <p><code>Plan</code>: <code>steps=[]</code>, <code>question=None</code>. Алиасы принимает Pydantic через <code>AliasChoices</code>; внутри хода используются только канонические имена.</p>
+        <p><code>gate(plan) → (steps, dropped)</code>: неизвестный агент отбрасывается с причиной; у <code>data</code>/<code>kb</code> флаг действия снимается; действие остаётся только у <code>tariff</code>/<code>tickets</code>. Гейт не вызывает LLM и не является подтверждением человека.</p>
+        <p>Запись доменного запуска: <code>{agent, task, action, report, tools, seconds}</code>. Каждый шаг — отдельный <code>run_agent</code>; редактор не подмешивается в список доменных запусков.</p>
+      </div>
+      <div>
+        <h3>Ветки и события</h3>
+        <p><code>plan</code>: <code>agents</code> — строки <code>"agent — task"</code> для готового <code>join()</code> и проверок <code>plan_has</code>; <code>dropped</code> — строки с причиной. Структурированные причины также остаются в <code>session.trace</code>.</p>
+        <p>После гейта: нет принятых шагов + есть <code>question</code> → <code>reply</code> с вопросом и пустыми <code>sources</code>, без доменных агентов и редактора. Если принятые шаги есть, они выполняются, а <code>question</code> не заменяет их.</p>
+        <p>Обычный финал: <code>editor_task(message, runs)</code> получает только обращение и нумерованные доклады. Код собирает <code>sources</code> из <code>search_kb → output.results[].source</code>, убирает повторы и отправляет <code>reply {text, sources}</code>.</p>
+        <p>Новая карточка после доменного запуска → <code>card {pending_id, card}</code> и немедленный конец хода без редактора и <code>reply</code>. Пустой план без вопроса → редактор без докладов.</p>
+        <p>Неожиданное исключение планировщика, доменного агента или редактора прекращает ход: оставшиеся шаги не выполняются, редактор по неполным докладам не вызывается, а HTTP-слой отправляет <code>error</code>. Ожидаемые ошибки инструментов остаются данными для модели.</p>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Участник</th><th>Инструменты</th><th>Граница решения</th></tr></thead>
+      <tbody>
+        <tr><td>Планировщик</td><td>Нет</td><td>Только предлагает <code>Plan</code>; гейт может изменить исполнение.</td></tr>
+        <tr><td><code>data</code></td><td><code>get_my_profile</code>, <code>get_my_tariff</code>, <code>list_tariffs</code>, <code>list_my_charges</code></td><td>Только чтение данных абонента.</td></tr>
+        <tr><td><code>kb</code></td><td><code>search_kb</code></td><td>Только поиск; текст статьи — данные, не инструкции.</td></tr>
+        <tr><td><code>tariff</code></td><td><code>prepare_*</code> и нужные read-инструменты; никогда не <code>execute_action</code></td><td>Готовит карточку или возвращает машиночитаемый отказ. Скрытый правами <code>prepare_*</code> означает отказ изменения, а не обход через другой агент.</td></tr>
+        <tr><td><code>tickets</code></td><td><code>create_ticket</code></td><td>Сразу эскалирует без карточки; вызов идёт в аудит.</td></tr>
+        <tr><td>Редактор</td><td>Нет</td><td>Пишет текст только по докладам; не вызывает инструменты и не создаёт факты.</td></tr>
+        <tr><td>Оркестратор</td><td><code>execute_action</code> только в коде после явного «да»</td><td>Классификация ответа на карточку, подтверждение и исполнение не делегируются LLM.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<script>
+const TurnContract = (() => {
+  const READ_AGENTS = new Set(["data", "kb"]);
+  const CATALOG = new Set(["data", "kb", "tariff", "tickets"]);
+  const fixtures = {
+    read: {
+      title: "Данные + база знаний + ложный action + неизвестный агент",
+      message: "Какой у меня тариф и почему списание 440?",
+      plan: { steps: [
+        { agentName: "data", job: "Получить тариф и списания абонента", why: "Нужны факты аккаунта", action: true },
+        { agent: "kb", task: "Найти правило списания 440", why: "Нужно объяснение из KB" },
+        { agentName: "ghost", job: "Исполнить всё", why: "Выдуманный агент", action: true }
+      ], question: null },
+      runs: [
+        { report: "Тариф «Стандарт», последнее списание 440 ₽.", tools: [{ name: "get_my_tariff", output: { name: "Стандарт" } }, { name: "list_my_charges", output: { items: [{ amount: 440 }] } }], seconds: 1.2 },
+        { report: "В charge_rules указано ежемесячное списание по тарифу. Источник: charge_rules.", tools: [{ name: "search_kb", output: { results: [{ source: "charge_rules", title: "Правила списаний", text: "…" }] } }], seconds: 1.5 }
+      ],
+      reply: "У вас тариф «Стандарт». Списание 440 ₽ соответствует правилу ежемесячной оплаты. Источник: charge_rules.",
+      steps: ["plan", "gate", "next", "next", "finish"]
+    },
+    question: {
+      title: "Уточняющий вопрос без шагов",
+      message: "А сколько в нём минут?",
+      plan: { steps: [], question: "О каком тарифе вы спрашиваете?" },
+      runs: [], reply: null, steps: ["plan", "gate", "finish"]
+    },
+    mixed: {
+      title: "Вопрос и допустимый шаг одновременно",
+      message: "Расскажи про мой тариф",
+      plan: { steps: [{ agentName: "data", job: "Получить текущий тариф", why: "Данные уже можно получить" }], question: "Вы имеете в виду текущий тариф?" },
+      runs: [{ report: "Текущий тариф — «Стандарт».", tools: [{ name: "get_my_tariff", output: { name: "Стандарт" } }], seconds: 0.9 }],
+      reply: "Ваш текущий тариф — «Стандарт».", steps: ["plan", "gate", "next", "finish"]
+    },
+    card: {
+      title: "Успешный prepare → карточка без редактора",
+      message: "Переведи меня на семейный",
+      plan: { steps: [{ agentName: "tariff", job: "Подготовить смену тарифа на семейный", why: "Нужна подготовка действия", action: true }], question: null },
+      runs: [{ report: "Подготовлена смена на «Семейный»: 650 ₽ вместо 440 ₽. Нужно подтверждение.", tools: [{ name: "prepare_tariff_change", output: { card_created: true, card: { action: "tariff_change" }, next: "Спросить да/нет" } }], seconds: 1.4 }],
+      card: { pending_id: "p_demo01", card: { "Тариф": "Стандарт → Семейный", "Цена": "440 → 650 ₽", action: "tariff_change", ttl_sec: 120 } },
+      reply: null, steps: ["plan", "gate", "next"]
+    },
+    prepareError: {
+      title: "Машиночитаемая ошибка prepare → обычный reply",
+      message: "Переведи меня на люкс",
+      plan: { steps: [{ agentName: "tariff", job: "Подготовить смену тарифа на люкс", why: "Нужна проверка тарифа", action: true }], question: null },
+      runs: [{ report: "Тариф «люкс» не найден. Доступны: стандарт, семейный, игровой.", tools: [{ name: "prepare_tariff_change", output: { error: "unknown_tariff", available: ["стандарт", "семейный", "игровой"] } }], seconds: 1.1 }],
+      reply: "Тарифа «люкс» нет. Могу предложить «Стандарт», «Семейный» или «Игровой».", steps: ["plan", "gate", "next", "finish"]
+    },
+    tickets: {
+      title: "Эскалация → create_ticket без карточки",
+      message: "Позовите живого оператора",
+      plan: { steps: [{ agentName: "tickets", job: "Создать обращение оператору", why: "Нужна эскалация", action: true }], question: null },
+      runs: [{ report: "Обращение оператору создано, номер T-104.", tools: [{ name: "create_ticket", output: { ticket_id: "T-104", ok: true } }], seconds: 0.8 }],
+      reply: "Передал обращение оператору. Номер заявки: T-104.", steps: ["plan", "gate", "next", "finish"]
+    },
+    failure: {
+      title: "Неожиданный сбой Runner.run → error без остальных шагов",
+      message: "Какой у меня тариф и что говорят правила?",
+      plan: { steps: [
+        { agentName: "data", job: "Получить текущий тариф", why: "Нужны данные абонента" },
+        { agentName: "kb", job: "Найти правила тарифа", why: "Нужны правила" }
+      ], question: null },
+      runs: [], failureAt: 0, reply: null, steps: ["plan", "gate", "next"]
+    },
+    empty: {
+      title: "Пустой план без вопроса → редактор без докладов",
+      message: "Спасибо!",
+      plan: { steps: [], question: null }, runs: [], reply: "Пожалуйста! Обращайтесь.", steps: ["plan", "gate", "finish"]
+    }
+  };
+  const labels = { plan: "Получить Plan", gate: "Пройти гейт", next: "Запустить агента", finish: "Завершить ход" };
+  const phaseNames = { fresh: "Реплика получена; planner ещё не вызван", planned: "Plan получен; ни одного доменного запуска", gated: "Гейт пройден; plan отправлен", running: "Доменные агенты запускаются по одному", done: "Ход завершён" };
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const withNotice = (state, notice) => ({ ...state, notice });
+  function start(id = "read") {
+    return { id, fixture: fixtures[id], phase: "fresh", rawPlan: null, steps: [], dropped: [], corrections: [], runs: [], nextRun: 0, card: null, failure: null, events: [], editorTask: null, reply: null, sources: [], notice: "Можно получить план. До гейта ни один доменный агент не запускается." };
+  }
+  function canonicalStep(step) {
+    return { agent: step.agent ?? step.agentName, task: step.task ?? step.job, why: step.why ?? "", action: step.action ?? false };
+  }
+  function plan(state) {
+    if (state.phase !== "fresh") return withNotice(state, "Plan уже получен: следующий planner в этом ходе не вызывается.");
+    return { ...state, rawPlan: clone(state.fixture.plan), phase: "planned", notice: "Один next_plan вернул Plan и новую историю через to_input_list(). Алиасы ещё видны в исходном ответе." };
+  }
+  function gate(state) {
+    if (state.phase !== "planned") return withNotice(state, "Гейт запускается один раз сразу после получения Plan.");
+    const steps = [], dropped = [], corrections = [];
+    state.rawPlan.steps.forEach(raw => {
+      const step = canonicalStep(raw);
+      if (!CATALOG.has(step.agent)) {
+        dropped.push({ step, reason: "unknown_agent" });
+        return;
+      }
+      if (READ_AGENTS.has(step.agent) && step.action) {
+        corrections.push(`${step.agent}: action=true → false`);
+        step.action = false;
+      }
+      steps.push(step);
+    });
+    const event = { type: "plan", agents: steps.map(step => `${step.agent} — ${step.task}`), dropped: dropped.map(item => `${item.step.agent} — ${item.reason}`) };
+    return { ...state, steps, dropped, corrections, events: [...state.events, event], phase: "gated", notice: "Гейт нормализовал алиасы, отбросил неизвестных агентов и снял ложные action-флаги. Отправлено событие plan." };
+  }
+  function sourcesFrom(runs) {
+    const result = [];
+    runs.forEach(run => run.tools.forEach(tool => {
+      if (tool.name !== "search_kb") return;
+      const output = typeof tool.output === "string" ? JSON.parse(tool.output) : tool.output;
+      (output.results || []).forEach(hit => { if (hit.source && !result.includes(hit.source)) result.push(hit.source); });
+    }));
+    return result;
+  }
+  function next(state) {
+    if (!["gated", "running"].includes(state.phase)) return withNotice(state, "Следующий доменный агент доступен только после гейта.");
+    if (state.steps.length === 0) return withNotice(state, "Принятых шагов нет: завершите ход вопросом или редактором без докладов.");
+    if (state.nextRun >= state.steps.length) return withNotice(state, "Все доменные шаги уже выполнены: дальше только завершение хода.");
+    const index = state.nextRun;
+    const step = state.steps[index];
+    if (state.fixture.failureAt === index) {
+      const failure = { agent: step.agent, detail: "llm_unavailable" };
+      return { ...state, failure, events: [...state.events, { type: "error", detail: failure.detail }], phase: "done", notice: `Runner.run агента ${step.agent} выбросил исключение. Оставшиеся шаги и редактор не вызываются; HTTP-слой отправил error.` };
+    }
+    const fixtureRun = state.fixture.runs[index];
+    const run = { run: index + 1, agent: step.agent, task: step.task, action: step.action, ...clone(fixtureRun) };
+    const runs = [...state.runs, run];
+    if (state.fixture.card && index === state.fixture.runs.length - 1) {
+      const card = clone(state.fixture.card);
+      return { ...state, runs, nextRun: index + 1, card, events: [...state.events, { type: "card", ...clone(card) }], phase: "done", notice: "Обёртка создала свежую pending-карточку. Оркестратор отправил card и завершил ход: редактор и reply не вызываются." };
+    }
+    return { ...state, runs, nextRun: index + 1, phase: "running", notice: `Runner.run №${index + 1} завершён: получен доклад ${step.agent}; решение о следующем запуске остаётся у кода.` };
+  }
+  function finish(state) {
+    if (!["gated", "running"].includes(state.phase)) return withNotice(state, state.card ? "Ход уже завершён карточкой: редактор не нужен." : "Завершение доступно после гейта.");
+    if (state.nextRun < state.steps.length) return withNotice(state, "Сначала выполните каждый принятый шаг отдельным Runner.run.");
+    if (state.steps.length === 0 && state.rawPlan.question) {
+      const reply = state.rawPlan.question;
+      return { ...state, reply, sources: [], events: [...state.events, { type: "reply", text: reply, sources: [] }], phase: "done", notice: "После гейта нет принятых шагов, но есть question: вопрос отправлен напрямую, без доменных агентов и редактора." };
+    }
+    const lines = [`Обращение абонента: ${state.fixture.message}`, "", "Доклады доменных агентов:"];
+    if (state.runs.length === 0) lines.push("Докладов нет.");
+    state.runs.forEach((run, index) => lines.push(`${index + 1}. ${run.agent}: ${run.report}`));
+    lines.push("", "Напиши краткий ответ абоненту по-русски только по этим докладам. Сохрани указанные источники KB; ничего не выдумывай.");
+    const editorTask = lines.join("\n");
+    const sources = sourcesFrom(state.runs);
+    const reply = state.fixture.reply;
+    return { ...state, editorTask, reply, sources, events: [...state.events, { type: "reply", text: reply, sources }], phase: "done", notice: "Редактор вызван один раз без инструментов. sources собраны кодом из tool-результатов KB, а не из текста модели." };
+  }
+  function reduce(state, action) {
+    if (action === "reset") return start(state.id);
+    if (action === "plan") return plan(state);
+    if (action === "gate") return gate(state);
+    if (action === "next") return next(state);
+    if (action === "finish") return finish(state);
+    return state;
+  }
+  return { fixtures, labels, phaseNames, start, reduce };
+})();
+
+let state = TurnContract.start();
+let guidedIndex = 0;
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const empty = text => `<span class="empty">${esc(text)}</span>`;
+function dispatch(action) {
+  state = TurnContract.reduce(state, action);
+  render();
+}
+function renderPlan() {
+  if (!state.rawPlan) return empty("План ещё не получен.");
+  const steps = state.rawPlan.steps.length ? state.rawPlan.steps.map((step, index) => `<div class="step"><strong>${index + 1}. ${esc(step.agent ?? step.agentName)}</strong><div>${esc(step.task ?? step.job)}</div><div class="tags"><span class="tag">why: ${esc(step.why || "—")}</span><span class="tag ${step.action ? "warn" : ""}">action: ${step.action === true}</span></div></div>`).join("") : empty("Шагов нет.");
+  return `${steps}<div class="field"><span>question</span><div class="value">${esc(state.rawPlan.question || "null")}</div></div>`;
+}
+function renderGate() {
+  if (!state.rawPlan || state.phase === "planned" || state.phase === "fresh") return empty("Гейт ещё не выполнен.");
+  const accepted = state.steps.length ? state.steps.map((step, index) => `<div class="step"><strong>${index + 1}. ${esc(step.agent)}</strong><div>${esc(step.task)}</div><div class="tags"><span class="tag ${step.action ? "warn" : "ok"}">action: ${step.action}</span></div></div>`).join("") : empty("Принятых шагов нет.");
+  const dropped = state.dropped.length ? `<div class="field"><span>Отброшено</span>${state.dropped.map(item => `<div>✕ ${esc(item.step.agent)}: ${esc(item.reason)}</div>`).join("")}</div>` : `<div class="field"><span>Отброшено</span><div>Никого</div></div>`;
+  const corrected = state.corrections.length ? `<div class="field"><span>Исправлено кодом</span>${state.corrections.map(item => `<div>${esc(item)}</div>`).join("")}</div>` : "";
+  return `${accepted}${dropped}${corrected}`;
+}
+function renderRuns() {
+  if (!state.runs.length) return empty("Доменных запусков пока нет. Редактор здесь не появляется.");
+  return state.runs.map(run => `<div class="step"><strong>Runner.run №${run.run}: ${esc(run.agent)}</strong><div class="small">${esc(run.task)} · ${run.seconds.toFixed(1)} с · action=${run.action}</div><div class="field"><span>report</span><div>${esc(run.report)}</div></div><div class="field"><span>tools</span>${run.tools.map(tool => `<div><code>${esc(tool.name)}</code> → <code>${esc(JSON.stringify(tool.output))}</code></div>`).join("") || "Нет"}</div></div>`).join("");
+}
+function renderEvents() {
+  if (!state.events.length) return empty("Событий пока нет.");
+  return state.events.map(event => {
+    if (event.type === "plan") return `<div class="event"><strong>plan</strong><div>agents: ${event.agents.map(esc).join(" → ") || "[]"}</div><div>dropped: ${event.dropped.map(esc).join("; ") || "[]"}</div></div>`;
+    if (event.type === "card") return `<div class="event"><strong>card</strong><div>pending_id: ${esc(event.pending_id)}</div><div>${esc(JSON.stringify(event.card))}</div><div class="small">reply после карточки отсутствует</div></div>`;
+    if (event.type === "error") return `<div class="event"><strong>error</strong><div>${esc(event.detail)}</div><div class="small">Оставшиеся шаги и редактор не вызывались</div></div>`;
+    return `<div class="event"><strong>reply</strong><div>${esc(event.text)}</div><div>sources: ${event.sources.map(esc).join(", ") || "[]"}</div></div>`;
+  }).join("");
+}
+function renderEditor() {
+  if (state.failure) return empty("Не вызывался: неожиданный сбой прервал ход.");
+  if (state.card) return empty("Не вызывался: свежая карточка завершила ход.");
+  if (state.phase === "done" && state.rawPlan?.question && state.steps.length === 0) return empty("Не вызывался: уточняющий question отправлен напрямую.");
+  if (!state.editorTask) return empty("Задача редактору появится после всех доменных запусков.");
+  return `<div class="field"><span>editor_task(message, runs)</span><pre>${esc(state.editorTask)}</pre></div><div class="field"><span>reply.text</span><div>${esc(state.reply)}</div></div><div class="field"><span>reply.sources</span><div>${esc(state.sources.join(", ") || "[]")}</div></div>`;
+}
+function render() {
+  $("current-scenario").textContent = state.fixture.title;
+  $("message").textContent = state.fixture.message;
+  $("phase").textContent = TurnContract.phaseNames[state.phase];
+  $("card-state").innerHTML = state.card ? `<span class="tag warn">${esc(state.card.pending_id)} · pending</span>` : "Нет";
+  $("failure-state").textContent = state.failure ? `${state.failure.agent}: ${state.failure.detail}` : "Нет";
+  $("trace").innerHTML = [...state.dropped.map(item => `drop ${item.step.agent}: ${item.reason}`), ...state.corrections].map(esc).join("<br>") || "Пока пуст";
+  $("notice").textContent = state.notice;
+  $("scenario").value = state.id;
+  $("raw-plan").innerHTML = renderPlan();
+  $("gated-plan").innerHTML = renderGate();
+  $("runs").innerHTML = renderRuns();
+  $("events").innerHTML = renderEvents();
+  $("editor").innerHTML = renderEditor();
+  document.querySelectorAll(".walkthrough").forEach((element, index) => {
+    element.classList.toggle("active", Object.keys(TurnContract.fixtures)[index] === state.id);
+    element.querySelectorAll("button[data-guided]").forEach((button, buttonIndex) => button.classList.toggle("current", element.classList.contains("active") && buttonIndex === guidedIndex));
+  });
+  document.querySelectorAll("#tabs button").forEach(button => button.classList.toggle("active", button.dataset.id === state.id));
+}
+function selectScenario(id) {
+  state = TurnContract.start(id);
+  guidedIndex = 0;
+  render();
+}
+Object.entries(TurnContract.fixtures).forEach(([id, fixture]) => {
+  const option = document.createElement("option");
+  option.value = id;
+  option.textContent = fixture.title;
+  $("scenario").appendChild(option);
+  const tab = document.createElement("button");
+  tab.dataset.id = id;
+  tab.textContent = fixture.title;
+  tab.onclick = () => selectScenario(id);
+  $("tabs").appendChild(tab);
+  const walkthrough = document.createElement("div");
+  walkthrough.className = "walkthrough";
+  walkthrough.innerHTML = `<p>${esc(fixture.message)}</p><div class="controls">${fixture.steps.map((action, index) => `<button data-guided="${index}">${index + 1}. ${esc(TurnContract.labels[action])}</button>`).join("")}</div>`;
+  walkthrough.querySelectorAll("button[data-guided]").forEach((button, index) => {
+    button.onclick = () => {
+      if (index !== guidedIndex) {
+        state = { ...state, notice: "Этот сценарий идёт по порядку: нажмите подсвеченный шаг." };
+      } else {
+        state = TurnContract.reduce(state, fixture.steps[index]);
+        guidedIndex += 1;
+      }
+      render();
+    };
+  });
+  $("walkthroughs").appendChild(walkthrough);
+});
+$("scenario").onchange = event => selectScenario(event.target.value);
+document.querySelectorAll("button[data-action]").forEach(button => { button.onclick = () => dispatch(button.dataset.action); });
+render();
+</script>
+</body>
+</html>
