@@ -1,14 +1,39 @@
-"""Идемпотентность исполнения на стороне оркестратора.
-
-TODO(контракты): StoredResult(duplicate, result) и execute(key, sub, action, fn):
-  - ключ в таблице idempotency с результатом → StoredResult(duplicate=True,
-    сохранённый результат) — повтор не исполняет операцию второй раз;
-  - иначе исполнить fn(); неудачный исход (error в ответе) ключ не
-    занимает — сбой не должен запирать повторную попытку;
-  - успех → INSERT ... ON CONFLICT (key) DO NOTHING.
-
-Ключ в оркестраторе — f"{action}:{pending_id}": одно «да» — одна операция.
-Для смены тарифа дедупликация есть и на стороне биллинга — два барьера;
-для услуг и контактов этот слой единственный.
-"""
+"""Идемпотентность исполнения на стороне оркестратора."""
 from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from core import db
+
+SUCCESS_OUTCOMES = frozenset({"executed", "duplicate", "toggled", "updated"})
+
+
+@dataclass
+class StoredResult:
+    duplicate: bool
+    result: dict
+
+
+async def execute(key: str, sub: str, action: str, fn: Callable[[], Awaitable[dict]]) -> StoredResult:
+    with db.connect() as conn, conn.cursor() as cur:
+        await asyncio.to_thread(cur.execute, "select pg_advisory_xact_lock(hashtext(%s))", (key,))
+        row = cur.execute("select result from idempotency where key = %s", (key,)).fetchone()
+        if row is not None:
+            conn.commit()
+            return StoredResult(duplicate=True, result=row[0])
+
+        result = await fn()
+        if result.get("error") or result.get("outcome") not in SUCCESS_OUTCOMES:
+            conn.rollback()
+            return StoredResult(duplicate=False, result=result)
+
+        cur.execute(
+            "insert into idempotency(key, sub, action, result) values (%s, %s, %s, %s)"
+            " on conflict (key) do nothing",
+            (key, sub, action, json.dumps(result, ensure_ascii=False)),
+        )
+        conn.commit()
+        return StoredResult(duplicate=False, result=result)

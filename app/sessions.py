@@ -4,7 +4,7 @@
 доверенный клиент — выпускает у издателя токены для всех MCP-серверов
 (по одному на resource, RFC 8707) и держит открытые соединения.
 
-Готово — в контрактах меняется одна строка (resource_keys), в правах вы ДОПОЛНИТЕ Session полями
+Сессия подключает read-MCP и action-MCP. В правах Session дополняется полями
 claims / allowlist / pep / guard_state: claims токена определяют allowlist
 (app.permissions), pep — клиент PDP (app.pep, лениво), guard_state —
 verdikt guardrail хода. Там же функция pep_of(session) — отдаёт PEP
@@ -46,8 +46,7 @@ async def open_session(login: str) -> Session:
         raise KeyError(f"неизвестный пользователь: {login}")
 
     tokens = Tokens(login)
-    # TODO(контракты): добавить "actions" — сессия подключится к action-MCP.
-    pool = McpPool(tokens, resource_keys=("crm", "billing", "kb"))
+    pool = McpPool(tokens, resource_keys=("crm", "billing", "kb", "actions"))
     await pool.connect()
 
     session = Session(login=login, user=user, tokens=tokens, pool=pool)

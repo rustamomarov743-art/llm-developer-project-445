@@ -5,12 +5,6 @@
 машинно-читаемый ответ модели, сессия не роняется; ошибка MCP-сервера
 (MCPError, код + data с подсказками) — JSON tool-результат для модели.
 
-TODO(контракты): крючок prepare_* — успешный ответ ({"ok": true, "action",
-  "details", "view"}) → cards.create(...) → вернуть модели
-  {"card_created": true, "card", "next": "перескажи карточку и спроси
-  подтверждение «да/нет»"}; пока параметр sub есть в схеме инструмента —
-  подставляйте session.user.sub сами (модель его не видит).
-
 TODO(аудит): каждый tool-вызов модели → таблицу tool_calls
   (trace_id, tool, args — обрезанные, outcome, latency_ms).
 
@@ -24,13 +18,16 @@ TODO(права): два барьера —
 """
 from __future__ import annotations
 
+import copy
 import json
 
 from agents import FunctionTool
 from agents.run_context import RunContextWrapper
 from mcp.shared.exceptions import MCPError
 
+from app import cards
 from app.sessions import Session
+from core import config
 
 
 def wrap_mcp_tool(session: Session, name: str) -> FunctionTool:
@@ -45,6 +42,8 @@ def wrap_mcp_tool(session: Session, name: str) -> FunctionTool:
                 ensure_ascii=False,
             )
         session.note(name)
+        if name.startswith("prepare_"):
+            args["sub"] = session.user.sub
         try:
             result = await session.pool.call(session.pool.resource_of(name), name, args)
         except MCPError as e:
@@ -53,14 +52,23 @@ def wrap_mcp_tool(session: Session, name: str) -> FunctionTool:
                 {"error": getattr(e, "message", "tool_failed")[:60], **data},
                 ensure_ascii=False,
             )
-        except Exception as e:  # noqa: BLE001 — сбой сервера становится данными для модели
-            return json.dumps({"error": "tool_failed", "detail": str(e)[:160]}, ensure_ascii=False)
+        if name.startswith("prepare_") and result.get("ok"):
+            card = cards.create(session, result["action"], result["details"], result["view"])
+            result = {
+                "card_created": True,
+                "card": card.public_view(config.CARD_TTL_SEC),
+                "next": "перескажи карточку и спроси подтверждение «да/нет»",
+            }
         return json.dumps(result, ensure_ascii=False)
 
+    schema = copy.deepcopy(session.pool.tool_schema(name))
+    if name.startswith("prepare_"):
+        schema.get("properties", {}).pop("sub", None)
+        schema["required"] = [field for field in schema.get("required", []) if field != "sub"]
     return FunctionTool(
         name=name,
         description=session.pool.tool_description(name),
-        params_json_schema=session.pool.tool_schema(name),
+        params_json_schema=schema,
         on_invoke_tool=invoke,
     )
 

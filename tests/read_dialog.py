@@ -164,7 +164,9 @@ class EditorContractTest(unittest.TestCase):
 class OrchestratorTest(unittest.IsolatedAsyncioTestCase):
     def session(self) -> SimpleNamespace:
         return SimpleNamespace(
+            session_id="sess_test",
             pool=FakePool(),
+            pending_card=None,
             planner=None,
             thread=[],
             trace=[],

@@ -1,0 +1,14 @@
+# Отказ абонента: карточка закрывается без исполнения и смены тарифа.
+name: 31_tariff_change_rejected
+user: anna
+turns:
+  - say: переведи меня на семейный
+    expect:
+      plan_has: [tariff]
+      card: true
+      state: { tariff: Базовый }
+  - say: нет
+    expect:
+      reply_contains: ["Отменяю"]
+      card: false
+      state: { tariff: Базовый }

@@ -6,23 +6,22 @@
   POST /api/chat                         {"session_id", "message"} → SSE-поток хода
   POST /api/cards/{pending_id}/decision  подтверждение карточки (с контрактов)
 
-События SSE хода: plan / card / reply / error / done.
-
-TODO(контракты): POST /api/cards/{pending_id}/decision — кнопка карточки:
-  «да» → orchestrator.execute_pending, «нет» → отмена.
+События SSE хода: plan / card / reply / error / done. Текстовое и кнопочное
+решения по карточке проходят общий кодовый путь без вызова LLM.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 from contextlib import asynccontextmanager, suppress
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app import orchestrator, sessions
+from app import cards, orchestrator, sessions
 from core import config
 
 
@@ -48,6 +47,11 @@ class SessionRequest(BaseModel):
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+
+
+class DecisionRequest(BaseModel):
+    session_id: str
+    answer: Literal["yes", "no"]
 
 
 @app.get("/api/health")
@@ -102,3 +106,15 @@ async def chat(request: ChatRequest):
                     await task
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/cards/{pending_id}/decision")
+async def decide_card(pending_id: str, request: DecisionRequest):
+    session = sessions.get(request.session_id)
+    if session is None:
+        return JSONResponse({"error": "неизвестная сессия"}, status_code=404)
+    card = cards.get(session, pending_id)
+    if card is None:
+        return JSONResponse({"error": "карточка не найдена"}, status_code=404)
+    text = await orchestrator.decide(session, card, request.answer)
+    return {"text": text}

@@ -1,21 +1,24 @@
-"""Контракты действий: схемы, нормализация, таксономия ошибок.
-
-TODO(контракты):
-  1. ActionError(code, message, **hints) — отказ действия:
-     to_tool_result() → {"error": code, "detail": message, **hints}.
-  2. BUSINESS_RULE_CODES = same_tariff, tariff_not_available,
-     service_already_on/off, same_contacts — повторять бессмысленно.
-  3. Нормализация «как услышали» → точное значение:
-     normalize_tariff(raw, catalog) — unknown_tariff с подсказкой
-     available=[...]; normalize_service(raw, catalog) — unknown_service;
-     normalize_phone — 11 цифр → bad_phone с примером; normalize_email.
-"""
+"""Контракты действий: нормализация входа и машиночитаемые отказы."""
 from __future__ import annotations
 
-from pydantic import BaseModel
-
-BUSINESS_RULE_CODES = frozenset()
+BUSINESS_RULE_CODES = frozenset({"same_tariff", "tariff_not_available"})
 
 
 class ActionError(Exception):
-    pass
+    def __init__(self, code: str, message: str, **hints) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.hints = hints
+
+    def to_tool_result(self) -> dict:
+        return {"error": self.code, "detail": self.message, **self.hints}
+
+
+def normalize_tariff(raw: str, catalog: list[dict]) -> str:
+    normalized = " ".join(raw.split()).casefold()
+    for tariff in catalog:
+        if tariff["name"].casefold() == normalized:
+            return tariff["name"]
+    available = [tariff["name"] for tariff in catalog if tariff.get("available")]
+    raise ActionError("unknown_tariff", f"Неизвестный тариф: {raw.strip()}", available=available)
