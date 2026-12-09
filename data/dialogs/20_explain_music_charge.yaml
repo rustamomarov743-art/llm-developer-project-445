@@ -1,0 +1,12 @@
+# Объяснение фактического списания: данные биллинга + правила из KB, без изменений.
+name: 20_explain_music_charge
+user: anna
+turns:
+  - say: почему у меня списание за Музыку 149?
+    expect:
+      plan_has: [data, kb]
+      card: false
+      reply_contains: ["Музыка", "149"]
+      state:
+        tariff: Базовый
+        service: { name: Музыка, enabled: true }

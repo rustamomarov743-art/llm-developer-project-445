@@ -1,40 +1,66 @@
-"""Планировщик: план запусков доменных агентов до всякого исполнения.
+"""Планировщик: структурированный план и кодовый гейт доменных запусков.
 
-План — структурированный выход LLM, но исполнению он не принадлежит:
-гейт оркестратора оставляет только шаги известных агентов. Действия
-(смена тарифа, услуги, контакты, тикет) идут через карточку подтверждения
-и политику прав, а не напрямую.
-
-TODO(агенты):
-  1. Схемы Step и Plan (pydantic):
-     - Step: agent (алиас agentName), task (алиас job), why, action: bool
-       — алиасы нужны: модели отвечают своим диалектом имён;
-     - Plan: steps: list[Step], question: str | None (уточняющий вопрос,
-       если данных для плана мало).
-  2. PLANNER_PROMPT — каталог агентов и правила планирования:
-     вопрос о данных абонента — один шаг data; правила и последствия —
-     шаг kb; «почему списание» — оба; изменения (смена тарифа, услуги,
-     контакты) — шаг tariff с action=true; вне тем оператора — tickets
-     с action=true; названия тарифов — строчными без кавычек.
-  3. build_planner() — агент со структурированным выходом Plan
-     (app.llm.build_agent(..., output_type=Plan)).
-  4. gate(plan) — гейт: action-шаги только tariff/tickets, у read-агентов
-     action снимается, неизвестные агенты отбрасываются (причина — в трейс).
-  5. next_plan(planner, history, message) — один вызов Runner.run
-     (через пул llm_pool, если он включён) → (Plan, история хода).
+План — предложение LLM, а не разрешение на исполнение. Гейт оставляет только
+известных агентов и снимает пометку действия у агентов чтения. История
+следующего хода сохраняется из результата SDK.
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
+from agents import Agent, Runner
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+from app.llm import build_agent
 
 READ_AGENTS = ("data", "kb")
 ACTION_AGENTS = ("tariff", "tickets")
 
 
 class Step(BaseModel):
-    agent: str
-    task: str
+    model_config = ConfigDict(populate_by_name=True)
+
+    agent: str = Field(validation_alias=AliasChoices("agent", "agentName"))
+    task: str = Field(validation_alias=AliasChoices("task", "job"))
+    why: str = ""
+    action: bool = False
 
 
 class Plan(BaseModel):
-    steps: list[Step] = []
+    steps: list[Step] = Field(default_factory=list)
+    question: str | None = None
+
+
+def gate(plan: Plan) -> tuple[list[Step], list[dict[str, str]]]:
+    accepted: list[Step] = []
+    dropped: list[dict[str, str]] = []
+    for step in plan.steps:
+        if step.agent not in (*READ_AGENTS, *ACTION_AGENTS):
+            dropped.append({"agent": step.agent, "task": step.task, "reason": "unknown_agent"})
+            continue
+        if step.action and step.agent in READ_AGENTS:
+            dropped.append({"agent": step.agent, "task": step.task, "reason": "action_cleared"})
+            step = step.model_copy(update={"action": False})
+        accepted.append(step)
+    return accepted, dropped
+
+
+PLANNER_PROMPT = """Ты планируешь обращение к агентам мобильного оператора. Верни только Plan.
+Каталог:
+- data: профиль, текущий тариф, каталог тарифов и списания абонента; только чтение.
+- kb: правила, условия и причины списаний из базы знаний; только чтение.
+- tariff: подготовка изменения тарифа, услуги или контактов; action=true.
+- tickets: эскалация оператору или обращение вне тем оператора; action=true.
+На вопрос о данных назначь data, на правила — kb, на объяснение списания — data и kb.
+Не выдумывай шаги и не назначай action агентам data или kb. Если данных недостаточно,
+верни пустой steps и короткий уточняющий question по-русски. Иначе question=null.
+Названия тарифов в task записывай строчными без кавычек.
+"""
+
+
+def build_planner() -> Agent:
+    return build_agent("planner", PLANNER_PROMPT, output_type=Plan)
+
+
+async def next_plan(planner: Agent, history: list, message: str) -> tuple[Plan, list]:
+    request = [*history, {"role": "user", "content": message}]
+    result = await Runner.run(planner, request)
+    return result.final_output, result.to_input_list()

@@ -8,19 +8,97 @@
 
 События SSE хода: plan / card / reply / error / done.
 
-TODO(агенты):
-  1. lifespan: подключить LLM (config.setup_model(); в бонусе failover —
-     llm_pool.setup_pool(), если задан LLM_SECONDARY_BASE_URL).
-  2. CORS: allow_origins=["*"] — фронтенд живёт на другом порту стенда.
-  3. GET /api/health.
-  4. POST /api/session: sessions.open_session(login); ответ: session_id,
-     name, role, visible_tools — инструменты allowlist сессии
-     (с правами — permissions.visible_tools(...), до них — весь пул).
-  5. POST /api/chat: события хода через asyncio.Queue гонятся
-     StreamingResponse'ом (media_type="text/event-stream", формат
-     'data: {json}\\n\\n'); сбой хода — событие error, не падение потока.
-
 TODO(контракты): POST /api/cards/{pending_id}/decision — кнопка карточки:
   «да» → orchestrator.execute_pending, «нет» → отмена.
 """
 from __future__ import annotations
+
+import asyncio
+import json
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
+
+from app import orchestrator, sessions
+from core import config
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    config.setup_model()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class SessionRequest(BaseModel):
+    user: str
+
+
+class ChatRequest(BaseModel):
+    session_id: str
+    message: str
+
+
+@app.get("/api/health")
+async def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/api/session")
+async def open_session(request: SessionRequest):
+    try:
+        session = await sessions.open_session(request.user)
+    except KeyError as e:
+        return JSONResponse({"error": str(e).strip("'")}, status_code=400)
+    return {
+        "session_id": session.session_id,
+        "name": session.user.name,
+        "role": session.user.role,
+        "visible_tools": session.pool.tool_names(),
+    }
+
+
+@app.post("/api/chat")
+async def chat(request: ChatRequest):
+    session = sessions.get(request.session_id)
+    if session is None:
+        return JSONResponse({"error": "неизвестная сессия"}, status_code=404)
+
+    async def stream():
+        queue: asyncio.Queue[dict] = asyncio.Queue()
+
+        async def emit(event: dict) -> None:
+            await queue.put(event)
+
+        async def run() -> None:
+            try:
+                await orchestrator.run_turn(session, request.message, emit)
+                await queue.put({"type": "done"})
+            except Exception as e:  # noqa: BLE001 — неожиданный сбой становится SSE error
+                await queue.put({"type": "error", "detail": str(e)[:160]})
+
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                event = await queue.get()
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                if event["type"] in {"error", "done"}:
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
