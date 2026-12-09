@@ -4,6 +4,9 @@
 /data/uploads/
 __pycache__/
 *.py[cod]
+audit.jsonl
+policy_decisions.jsonl
+nohup.out
 .pytest_cache/
 .ruff_cache/
 /.courses/

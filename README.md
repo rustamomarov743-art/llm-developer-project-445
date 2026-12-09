@@ -13,16 +13,42 @@
 
 ## Установка
 
-<!-- Опишите установку: клонирование, зависимости, переменные окружения -->
+Требуются Python 3.12, Make и Docker с Docker Compose.
 
 ```bash
 git clone https://github.com/rustamomarov743-art/llm-developer-project-445.git
 cd llm-developer-project-445
+python3.12 -m venv .venv
+source .venv/bin/activate
+make install
+cp .env.example .env
+```
+
+В локальном `.env` укажите `LLM_BASE_URL`, `LLM_MODEL` и `LLM_API_KEY` своего OpenAI-совместимого API. Этот файл предназначен только для локальной конфигурации, включая секреты, и игнорируется Git. В репозитории остаётся несекретный пример `.env.example`.
+
+Поднимите PostgreSQL 16 с pgvector, примените миграции и загрузите демо-данные:
+
+```bash
+make infra
+make migrate
+make seed
 ```
 
 ## Использование
 
-<!-- Добавьте примеры запуска и запись asciinema — именно это смотрит работодатель -->
+Запустите стенд в отдельном терминале с активированным виртуальным окружением:
+
+```bash
+make stand
+```
+
+Стенд доступен на `http://127.0.0.1:8100`: здесь находятся веб-чат, страница оператора `/operator.html`, issuer/JWKS, read-MCP и REST-моки. Проверка первого шага не обращается к живой модели:
+
+```bash
+make smoke G=0
+```
+
+Успешный результат — 9 зелёных проверок. Команда `make reset` повторно возвращает демо-данные моков в исходное состояние; `make seed` выполняет тот же сброс и заполнение напрямую.
 
 ---
 
