@@ -66,11 +66,13 @@ make actions
 make smoke G=1
 ```
 
-Живые сценарии чтения, смены тарифа, отключения услуги и эскалации запускаются готовым runner при работающих стенде, backend, action-MCP и модели:
+Каноническая матрица содержит ровно 10 независимых сценариев и запускается готовым runner при работающих стенде, backend, action-MCP, PDP, guardrail и модели:
 
 ```bash
-python scripts/run_scenarios.py 10 20 30 31 32 40 50 51 60 70 71
+make scenarios
 ```
+
+Дополнительная проверка эскалации из живой карточки сохранена в `data/extra_dialogs/51_escalation_from_card.yaml` и выполняется отдельно от канонических `make scenarios`.
 
 ---
 
