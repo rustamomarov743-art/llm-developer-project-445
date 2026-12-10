@@ -15,7 +15,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 
-from app import audit, cards, guardrail_client, idempotency
+from app import audit, cards, guardrail_client, idempotency, permissions
 from app.editor import build_editor, editor_task
 from app.llm import run_agent
 from app.planner import build_planner, gate, next_plan
@@ -391,6 +391,18 @@ async def run_turn(session, message: str, emit: Emit) -> None:
             "dropped": [f"{item['agent']} — {item['task']}: {item['reason']}" for item in dropped],
         }
     )
+    if any(step.agent == "tariff" for step in steps):
+        visible = permissions.visible_tools(session.allowlist, session.pool.tool_names())
+        if not any(name in visible for name in permissions.WRITE_OPS):
+            await _emit_reply(
+                session,
+                emit,
+                "У вашей роли нет права на это изменение. Могу позвать оператора.",
+                [],
+                state,
+                trace_id,
+            )
+            return
     if not steps and plan.question:
         await _emit_reply(session, emit, plan.question, [], state, trace_id)
         return

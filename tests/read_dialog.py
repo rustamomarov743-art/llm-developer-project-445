@@ -262,6 +262,32 @@ class OrchestratorTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_tariff_step_without_write_tools_gets_code_refusal(self) -> None:
+        session = self.session()
+        session.user = SimpleNamespace(sub="u_9b1c")
+        session.allowlist = permissions.allowlist_from_claims(
+            {
+                "sub": "u_9b1c",
+                "role": "client",
+                "scope": "tariffs:read charges:read",
+            }
+        )
+        plan = Plan(steps=[Step(agent="tariff", task="подготовь смену тарифа на базовый", action=True)])
+        result = SimpleNamespace(final_output=plan, new_items=[], to_input_list=lambda: [])
+        events: list[dict] = []
+
+        async def emit(event: dict) -> None:
+            events.append(event)
+
+        with patch.object(config, "MODEL_NAME", "test-model"):
+            with patch("agents.Runner.run", new=AsyncMock(return_value=result)) as run:
+                await run_turn(session, "переведи меня на базовый", emit)
+
+        self.assertEqual(run.await_count, 1)
+        self.assertEqual([event["type"] for event in events], ["plan", "reply"])
+        self.assertIn("нет права", events[-1]["text"])
+        self.assertIsNone(session.pending_card)
+
     async def test_question_without_steps_skips_workers_and_editor(self) -> None:
         session = self.session()
         result = SimpleNamespace(
