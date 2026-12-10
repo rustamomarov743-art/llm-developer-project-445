@@ -4,11 +4,6 @@
 узких специалистов. Какого агента каким шагом запустить — решает
 оркестратор по плану, не сами агенты.
 
-TODO(контракты): общие действия и эскалация
-  - tariff получает prepare_toggle_service и prepare_contacts_update;
-  - в CATALOG появляется tickets (create_ticket), который сразу создаёт заявку;
-  - при скрытых правами prepare-инструментах tariff сообщает о недоступности
-    изменения и предлагает оператора.
 """
 from __future__ import annotations
 
@@ -31,8 +26,17 @@ TARIFF_PROMPT = """Ты агент подготовки смены тарифа.
 смену тарифа», НЕМЕДЛЕННО вызови prepare_tariff_change с названием из поручения.
 ЗАПРЕЩЕНО читать тарифы до этого вызова и отвечать без него. При успехе кратко перескажи
 карточку и спроси «да/нет». Не выполняй изменение сам: execute_action тебе недоступен.
-Ошибки prepare_tariff_change — факты для доклада, а не сбой; назови причину и варианты.
+Для поручения «подготовь отключение/включение услуги» немедленно вызови
+prepare_toggle_service с услугой и enabled=false/true. Для обновления контактов —
+prepare_contacts_update только с новыми значениями. Не отвечай на изменение без нужного
+prepare-вызова. Ошибки prepare_* — факты для доклада, а не сбой; назови причину и варианты.
 На справочный вопрос о тарифах используй только чтение, без подготовки изменения.
+"""
+
+TICKETS_PROMPT = """Твоя единственная задача — вызвать create_ticket ровно один раз.
+НЕ ОТВЕЧАЙ ТЕКСТОМ и НИКОГДА не выдумывай ticket_id. Сначала вызови create_ticket
+с subject «Обращение абонента» и note из поручения. Формируй доклад только после
+фактического ticket_id в результате инструмента. Без этого результата доклад запрещён.
 """
 
 CATALOG: dict = {
@@ -47,20 +51,35 @@ CATALOG: dict = {
         "prompt": KB_PROMPT,
     },
     "tariff": {
-        "title": "Подготовка смены тарифа",
-        "tools": ["prepare_tariff_change", "get_my_profile", "get_my_tariff", "list_tariffs"],
+        "title": "Подготовка изменений абонента",
+        "tools": [
+            "prepare_tariff_change",
+            "prepare_toggle_service",
+            "prepare_contacts_update",
+            "get_my_profile",
+            "get_my_tariff",
+            "list_tariffs",
+        ],
         "prompt": TARIFF_PROMPT,
+    },
+    "tickets": {
+        "title": "Эскалация оператору",
+        "tools": ["create_ticket"],
+        "prompt": TICKETS_PROMPT,
     },
 }
 
 
 def build_workers(session, agent_ids: tuple[str, ...] = ("data", "kb")) -> dict:
-    return {
-        agent_id: build_agent(
+    workers = {}
+    for agent_id in dict.fromkeys(agent_ids):
+        if agent_id not in CATALOG:
+            continue
+        agent = build_agent(
             agent_id,
             CATALOG[agent_id]["prompt"],
             tools=wrap_tools(session, CATALOG[agent_id]["tools"]),
         )
-        for agent_id in dict.fromkeys(agent_ids)
-        if agent_id in CATALOG
-    }
+        agent.model_settings.tool_choice = "required"
+        workers[agent_id] = agent
+    return workers

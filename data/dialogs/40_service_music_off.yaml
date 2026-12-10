@@ -1,0 +1,18 @@
+# Отключение услуги через общий автомат карточки, без смены тарифа.
+name: 40_service_music_off
+user: anna
+turns:
+  - say: отключи Музыку
+    expect:
+      plan_has: [tariff]
+      card: true
+      state:
+        tariff: Базовый
+        service: { name: Музыка, enabled: true }
+  - say: да
+    expect:
+      reply_contains: ["отово"]
+      card: false
+      state:
+        tariff: Базовый
+        service: { name: Музыка, enabled: false }

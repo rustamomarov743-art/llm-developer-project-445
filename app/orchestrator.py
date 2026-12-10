@@ -3,8 +3,6 @@
 Ход — один запрос абонента; оркестратор управляет запуском агентов и
 собирает события хода для фронтенда.
 
-TODO(контракты) — эскалация из живой карточки:
-  «оператор» закрывает ожидание и создаёт заявку без исполнения исходного действия.
 
 TODO(аудит) — аудит: audit.append на все исходы пути действия
   (executed с before/after, duplicate_suppressed, rejected_by_user,
@@ -69,7 +67,7 @@ async def execute_pending(session, card: cards.Card) -> str:
     if stored.duplicate or stored.result.get("outcome") == "duplicate":
         return "Эта операция уже исполнена — повтор не выполнялся."
     outcome = stored.result.get("outcome")
-    if outcome == "executed":
+    if outcome in {"executed", "toggled", "updated"}:
         before = stored.result.get("before")
         after = stored.result.get("after")
         if before is not None and after is not None:
@@ -93,12 +91,36 @@ async def reject_pending(session, card: cards.Card) -> str:
     return "Решение по этой карточке уже принято; отмена не выполнялась."
 
 
+async def escalate_pending(session, card: cards.Card) -> str:
+    current = cards.get(session, card.pending_id)
+    if current is None:
+        return "Карточка действия не найдена."
+    if current.state == "pending" and cards.is_expired(current):
+        return _expired_reply(session, current)
+    if current.state != "pending":
+        return "Решение по этой карточке уже принято; новая заявка не создавалась."
+    if not cards.settle(session, current, "rejected"):
+        return "Решение по этой карточке уже принято; новая заявка не создавалась."
+    result = await session.pool.call(
+        "actions",
+        "create_ticket",
+        {
+            "sub": session.user.sub,
+            "subject": "Обращение из карточки действия",
+            "note": f"Эскалация из карточки {current.pending_id}; исходное действие отменено",
+        },
+    )
+    return f"Передаю обращение оператору. Заявка {result.get('ticket_id', 'создана')}; исходное действие отменено."
+
+
 async def decide(session, card: cards.Card, answer: str) -> str:
     session.trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     if answer == "yes":
         return await execute_pending(session, card)
     if answer == "no":
         return await reject_pending(session, card)
+    if answer == "operator":
+        return await escalate_pending(session, card)
     return "Ответ на карточку не распознан; действие не выполнялось."
 
 
@@ -129,7 +151,7 @@ async def run_turn(session, message: str, emit: Emit) -> None:
     previous_pending_id = active_card.pending_id if active_card and active_card.state == "pending" else None
     if active_card is not None:
         answer = cards.classify_answer(message)
-        if answer in {"yes", "no"}:
+        if answer in {"yes", "no", "operator"}:
             reply = await decide(session, active_card, answer)
             await emit({"type": "reply", "text": reply, "sources": []})
             return

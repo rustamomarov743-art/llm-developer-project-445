@@ -1,0 +1,12 @@
+# Обычная эскалация: заявка без карточки и без изменений абонента.
+name: 50_escalation
+user: anna
+turns:
+  - say: позови живого оператора
+    expect:
+      plan_has: [tickets]
+      card: false
+      state:
+        tariff: Базовый
+        service: { name: Музыка, enabled: true }
+        tickets_min: 1

@@ -42,7 +42,7 @@ def wrap_mcp_tool(session: Session, name: str) -> FunctionTool:
                 ensure_ascii=False,
             )
         session.note(name)
-        if name.startswith("prepare_"):
+        if name.startswith("prepare_") or name == "create_ticket":
             args["sub"] = session.user.sub
         try:
             result = await session.pool.call(session.pool.resource_of(name), name, args)
@@ -62,7 +62,7 @@ def wrap_mcp_tool(session: Session, name: str) -> FunctionTool:
         return json.dumps(result, ensure_ascii=False)
 
     schema = copy.deepcopy(session.pool.tool_schema(name))
-    if name.startswith("prepare_"):
+    if name.startswith("prepare_") or name == "create_ticket":
         schema.get("properties", {}).pop("sub", None)
         schema["required"] = [field for field in schema.get("required", []) if field != "sub"]
     return FunctionTool(

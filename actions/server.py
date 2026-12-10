@@ -14,7 +14,7 @@ from mcp.shared.exceptions import MCPError
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
-from actions import service
+from actions import service as service_module
 from actions.contracts import ActionError
 
 actions = MCPServer(
@@ -33,7 +33,25 @@ async def _run(operation: Awaitable[dict]) -> dict:
 @actions.tool()
 async def prepare_tariff_change(sub: str, tariff: str) -> dict:
     """Подготовить смену тарифа без изменения данных; вернуть карточку с ценами."""
-    return await _run(service.prepare_tariff_change(sub, tariff))
+    return await _run(service_module.prepare_tariff_change(sub, tariff))
+
+
+@actions.tool()
+async def prepare_toggle_service(sub: str, service: str, enabled: bool) -> dict:
+    """Подготовить включение или отключение услуги без изменения данных."""
+    return await _run(service_module.prepare_toggle_service(sub, service, enabled))
+
+
+@actions.tool()
+async def prepare_contacts_update(sub: str, phone: str | None = None, email: str | None = None) -> dict:
+    """Подготовить обновление телефона и/или почты без изменения данных."""
+    return await _run(service_module.prepare_contacts_update(sub, phone, email))
+
+
+@actions.tool()
+async def create_ticket(sub: str, subject: str, note: str) -> dict:
+    """Создать заявку живому оператору без карточки действия."""
+    return await _run(service_module.create_ticket(sub, subject, note))
 
 
 @actions.tool()
@@ -45,7 +63,7 @@ async def execute_action(
     idempotency_key: str,
 ) -> dict:
     """Исполнить подготовленное действие; только для кода оркестратора после решения абонента."""
-    return await _run(service.execute_action(sub, action, details_json, pending_id, idempotency_key))
+    return await _run(service_module.execute_action(sub, action, details_json, pending_id, idempotency_key))
 
 
 @asynccontextmanager

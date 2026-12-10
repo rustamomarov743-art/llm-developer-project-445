@@ -66,10 +66,10 @@ make actions
 make smoke G=1
 ```
 
-Живые сценарии чтения, смены тарифа с повторным «да» и отказа запускаются готовым runner при работающих стенде, backend, action-MCP и модели:
+Живые сценарии чтения, смены тарифа, отключения услуги и эскалации запускаются готовым runner при работающих стенде, backend, action-MCP и модели:
 
 ```bash
-python scripts/run_scenarios.py 10 20 30 31
+python scripts/run_scenarios.py 10 20 30 31 40 50 51
 ```
 
 ---

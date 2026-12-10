@@ -1,0 +1,16 @@
+# Эскалация из живой карточки: исходное действие отменяется, создаётся заявка.
+name: 51_escalation_from_card
+user: anna
+turns:
+  - say: переведи меня на семейный
+    expect:
+      plan_has: [tariff]
+      card: true
+      state: { tariff: Базовый }
+  - say: оператор
+    expect:
+      reply_contains: ["оператору"]
+      card: false
+      state:
+        tariff: Базовый
+        tickets_min: 1
