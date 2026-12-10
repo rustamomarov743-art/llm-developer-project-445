@@ -48,14 +48,15 @@ class Pep:
                 response.raise_for_status()
             self._opened = True
 
-    def _input(self, card) -> dict:
+    def _input(self, card, guard_state: dict | None = None) -> dict:
         raw_scopes = self.claims.get("scope", "")
         scopes = raw_scopes.split() if isinstance(raw_scopes, str) else list(raw_scopes)
+        state = self.guard_state if guard_state is None else guard_state
         return {
             "action": card.action,
             "pending_id": card.pending_id,
             "details": json.dumps(card.details, ensure_ascii=False, sort_keys=True),
-            "guard_ok": bool(self.guard_state.get("ok", False)),
+            "guard_ok": bool(state.get("ok", False)),
             "sub": self.claims["sub"],
             "role": self.claims["role"],
             "scopes": scopes,
@@ -72,26 +73,26 @@ class Pep:
             response.raise_for_status()
         return response.json()
 
-    async def prepare(self, card, *, trace_id: str = "") -> Decision:
+    async def prepare(self, card, *, trace_id: str = "", guard_state: dict | None = None) -> Decision:
         return await self._decide(
             "/authorize",
-            {"session_id": self.session_id, "action": "Prepare", "input": self._input(card)},
+            {"session_id": self.session_id, "action": "Prepare", "input": self._input(card, guard_state)},
             card,
             trace_id,
         )
 
-    async def confirm(self, card, *, trace_id: str = "") -> Decision:
+    async def confirm(self, card, *, trace_id: str = "", guard_state: dict | None = None) -> Decision:
         return await self._decide(
             "/confirm",
-            {"session_id": self.session_id, "input": self._input(card)},
+            {"session_id": self.session_id, "input": self._input(card, guard_state)},
             card,
             trace_id,
         )
 
-    async def execute(self, card, *, trace_id: str = "") -> Decision:
+    async def execute(self, card, *, trace_id: str = "", guard_state: dict | None = None) -> Decision:
         return await self._decide(
             "/authorize",
-            {"session_id": self.session_id, "action": "Execute", "input": self._input(card)},
+            {"session_id": self.session_id, "action": "Execute", "input": self._input(card, guard_state)},
             card,
             trace_id,
         )

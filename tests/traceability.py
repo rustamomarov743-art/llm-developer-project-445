@@ -34,13 +34,13 @@ def anna_allowlist() -> permissions.Allowlist:
 
 
 class AllowPep:
-    async def prepare(self, card, *, trace_id: str = ""):
+    async def prepare(self, card, *, trace_id: str = "", guard_state: dict | None = None):
         return SimpleNamespace(allowed=True, reason="")
 
-    async def confirm(self, card, *, trace_id: str = ""):
+    async def confirm(self, card, *, trace_id: str = "", guard_state: dict | None = None):
         return SimpleNamespace(allowed=True, reason="")
 
-    async def execute(self, card, *, trace_id: str = ""):
+    async def execute(self, card, *, trace_id: str = "", guard_state: dict | None = None):
         return SimpleNamespace(allowed=True, reason="")
 
 

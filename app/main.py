@@ -116,5 +116,5 @@ async def decide_card(pending_id: str, request: DecisionRequest):
     card = cards.get(session, pending_id)
     if card is None:
         return JSONResponse({"error": "карточка не найдена"}, status_code=404)
-    text = await orchestrator.decide(session, card, request.answer)
+    text = await orchestrator.decide_request(session, card, request.answer)
     return {"text": text}

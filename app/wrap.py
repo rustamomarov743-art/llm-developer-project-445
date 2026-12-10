@@ -16,8 +16,15 @@ from app.tooling import call_tool, log_tool
 from core import config
 
 
-def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> FunctionTool:
+def wrap_mcp_tool(
+    session: Session,
+    name: str,
+    *,
+    trace_id: str = "",
+    guard_state: dict | None = None,
+) -> FunctionTool:
     trace_id = trace_id or getattr(session, "trace_id", "")
+    turn_guard_state = guard_state if guard_state is not None else getattr(session, "guard_state", {"ok": True})
 
     async def invoke(ctx: RunContextWrapper, input_json: str) -> str:
         started_at = datetime.now(timezone.utc)
@@ -67,7 +74,11 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
             if not result.get("ok"):
                 return None
             candidate = cards.new(session, result["action"], result["details"], result["view"])
-            decision = await pep_of(session).prepare(candidate, trace_id=trace_id)
+            decision = await pep_of(session).prepare(
+                candidate,
+                trace_id=trace_id,
+                guard_state=turn_guard_state,
+            )
             if not decision.allowed:
                 result.clear()
                 result.update({"error": "denied", "reason": decision.reason})
@@ -116,7 +127,17 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
     )
 
 
-def wrap_tools(session: Session, names: list[str], *, trace_id: str = "") -> list[FunctionTool]:
+def wrap_tools(
+    session: Session,
+    names: list[str],
+    *,
+    trace_id: str = "",
+    guard_state: dict | None = None,
+) -> list[FunctionTool]:
     known = set(session.pool.tool_names())
     visible = set(permissions.visible_tools(session.allowlist, list(known)))
-    return [wrap_mcp_tool(session, n, trace_id=trace_id) for n in names if n in visible]
+    return [
+        wrap_mcp_tool(session, n, trace_id=trace_id, guard_state=guard_state)
+        for n in names
+        if n in visible
+    ]
