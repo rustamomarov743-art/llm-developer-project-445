@@ -75,7 +75,7 @@ async def call_tool(session, resource: str, name: str, args: dict, *, trace_id: 
         )
         if audit_outcome is not None:
             audit.append(
-                session.user.sub,
+                session.allowlist.sub,
                 name,
                 audit_outcome,
                 trace_id=trace_id,

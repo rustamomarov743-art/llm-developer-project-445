@@ -35,7 +35,7 @@ def _card_args(card: cards.Card) -> dict:
 def _expired_reply(session, card: cards.Card, trace_id: str) -> str:
     cards.settle(session, card, "expired")
     audit.append(
-        session.user.sub,
+        session.allowlist.sub,
         card.action,
         "expired",
         trace_id=trace_id,
@@ -66,7 +66,6 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
             "actions",
             "execute_action",
             {
-                "sub": session.user.sub,
                 "action": current.action,
                 "details_json": json.dumps(current.details, ensure_ascii=False),
                 "pending_id": current.pending_id,
@@ -75,10 +74,10 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
             trace_id=trace_id,
         )
 
-    stored = await idempotency.execute(key, session.user.sub, current.action, invoke)
+    stored = await idempotency.execute(key, session.allowlist.sub, current.action, invoke)
     if stored.duplicate or stored.result.get("outcome") == "duplicate":
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             current.action,
             "duplicate_suppressed",
             trace_id=trace_id,
@@ -91,7 +90,7 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
     if outcome in {"executed", "toggled", "updated"}:
         before, after = _execution_states(stored.result)
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             current.action,
             "executed",
             trace_id=trace_id,
@@ -106,7 +105,7 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
         return "Готово: действие исполнено."
     if outcome == "daily_limit":
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             current.action,
             "server_limit",
             trace_id=trace_id,
@@ -117,7 +116,7 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
         return "Дневной лимит смен тарифа исчерпан; изменение не выполнено."
     if not stored.result.get("error"):
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             current.action,
             "error",
             trace_id=trace_id,
@@ -143,7 +142,7 @@ async def reject_pending(session, card: cards.Card, *, trace_id: str | None = No
         return "Решение по этой карточке уже принято; отмена не выполнялась."
     if cards.settle(session, current, "rejected"):
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             current.action,
             "rejected_by_user",
             trace_id=trace_id,
@@ -170,7 +169,6 @@ async def escalate_pending(session, card: cards.Card, *, trace_id: str | None = 
         "actions",
         "create_ticket",
         {
-            "sub": session.user.sub,
             "subject": "Обращение из карточки действия",
             "note": f"Эскалация из карточки {current.pending_id}; исходное действие отменено",
         },
@@ -178,7 +176,7 @@ async def escalate_pending(session, card: cards.Card, *, trace_id: str | None = 
     )
     if result.get("ticket_id"):
         audit.append(
-            session.user.sub,
+            session.allowlist.sub,
             "create_ticket",
             "escalated",
             trace_id=trace_id,
@@ -225,7 +223,7 @@ def _kb_sources(runs: list[dict]) -> list[str]:
 async def run_turn(session, message: str, emit: Emit) -> None:
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     session.trace_id = trace_id
-    who = getattr(getattr(session, "user", None), "sub", None)
+    who = session.allowlist.sub
     active_card = cards.active(session)
     previous_pending_id = active_card.pending_id if active_card and active_card.state == "pending" else None
     if active_card is not None:

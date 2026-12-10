@@ -7,8 +7,8 @@
 
 Вызов обёрнут в политику одного повтора: транспортный сбой или 401
 истёкшего токена → перевыпуск токена у издателя, переподключение,
-один повтор. Ошибка роли (forbidden) — не транспортная: она возвращается
-вызывающему как есть.
+один повтор. Прикладные ошибки инструмента (контракт, бизнес-правило или роль)
+возвращаются вызывающему без повтора.
 """
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ from mcp.shared.exceptions import MCPError
 from core import config
 
 FORBIDDEN_CODE = -32003
+CONTRACT_ERROR_CODE = -32002
+APPLICATION_ERROR_CODES = {FORBIDDEN_CODE, CONTRACT_ERROR_CODE}
 
 
 def _client_factory(headers=None, timeout=None, auth=None, **kwargs):
@@ -86,14 +88,14 @@ class McpPool:
         """Вызов инструмента с одной попыткой самовосстановления.
 
         Транспортная ошибка (включая 401 истёкшего токена) → refresh +
-        переподключение + один повтор. Ошибки самого инструмента
-        (например forbidden по роли) возвращаются вызывающему.
+        переподключение + один повтор. Прикладные ошибки инструмента
+        (контракт, бизнес-правило или роль) возвращаются вызывающему.
         """
         try:
             return await self._call_once(resource_key, tool_name, args)
         except MCPError as e:
-            if getattr(e, "code", None) == FORBIDDEN_CODE:
-                raise  # отказ самого инструмента (например, по роли) — не транспорт
+            if getattr(e, "code", None) in APPLICATION_ERROR_CODES:
+                raise  # прикладной отказ инструмента не повторяется
             return await self._recover_and_retry(resource_key, tool_name, args)
         except Exception:
             return await self._recover_and_retry(resource_key, tool_name, args)

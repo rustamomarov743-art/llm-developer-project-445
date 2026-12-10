@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app import cards, orchestrator, sessions
+from app import cards, orchestrator, permissions, sessions
 from core import config
 
 
@@ -69,7 +69,7 @@ async def open_session(request: SessionRequest):
         "session_id": session.session_id,
         "name": session.user.name,
         "role": session.user.role,
-        "visible_tools": session.pool.tool_names(),
+        "visible_tools": permissions.visible_tools(session.allowlist, session.pool.tool_names()),
     }
 
 

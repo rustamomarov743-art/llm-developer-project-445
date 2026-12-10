@@ -11,7 +11,7 @@ from agents.items import ToolCallItem, ToolCallOutputItem
 
 from actions.contracts import ActionError, normalize_tariff
 from actions.service import execute_action, prepare_tariff_change
-from app import cards
+from app import cards, permissions
 from app import main as main_module
 from app.idempotency import execute
 from app.orchestrator import decide, run_turn
@@ -135,7 +135,7 @@ class ActionMcpTest(unittest.IsolatedAsyncioTestCase):
         prepared = await self.pool.call(
             "actions",
             "prepare_tariff_change",
-            {"sub": "u_4f2a", "tariff": "семейный"},
+            {"tariff": "семейный"},
         )
         self.assertTrue(prepared["ok"])
         self.assertEqual(prepared["details"], {"tariff": "Семейный"})
@@ -144,7 +144,7 @@ class ActionMcpTest(unittest.IsolatedAsyncioTestCase):
             await self.pool.call(
                 "actions",
                 "prepare_tariff_change",
-                {"sub": "u_4f2a", "tariff": "люкс"},
+                {"tariff": "люкс"},
             )
         self.assertEqual(raised.exception.code, -32002)
         self.assertEqual(raised.exception.data["error"], "unknown_tariff")
@@ -191,6 +191,13 @@ def new_session() -> SimpleNamespace:
     return SimpleNamespace(
         session_id=f"test_{uuid.uuid4().hex[:12]}",
         user=SimpleNamespace(sub="u_4f2a"),
+        allowlist=permissions.allowlist_from_claims(
+            {
+                "sub": "u_4f2a",
+                "role": "client",
+                "scope": "tariffs:read tariffs:write charges:read",
+            }
+        ),
         pending_card=None,
         trace_id="",
         trace=[],
@@ -338,8 +345,8 @@ class PreparePool:
     def tool_schema(self, name: str) -> dict:
         return {
             "type": "object",
-            "properties": {"sub": {"type": "string"}, "tariff": {"type": "string"}},
-            "required": ["sub", "tariff"],
+            "properties": {"tariff": {"type": "string"}},
+            "required": ["tariff"],
         }
 
     def resource_of(self, name: str) -> str:
@@ -359,7 +366,7 @@ class ModelActionBoundaryTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         seed.seed()
 
-    async def test_prepare_hides_subject_and_tariff_worker_cannot_execute(self) -> None:
+    async def test_prepare_has_no_subject_and_tariff_worker_cannot_execute(self) -> None:
         session = new_session()
         session.pool = PreparePool()
         session.note = lambda name: None
@@ -371,7 +378,7 @@ class ModelActionBoundaryTest(unittest.IsolatedAsyncioTestCase):
         result = json.loads(raw)
         self.assertTrue(result["card_created"])
         self.assertNotIn("sub", result["card"])
-        self.assertEqual(session.pool.calls[0][2]["sub"], "u_4f2a")
+        self.assertNotIn("sub", session.pool.calls[0][2])
         self.assertIsNotNone(session.pending_card)
 
         with patch.object(config, "MODEL_NAME", "test-model"):

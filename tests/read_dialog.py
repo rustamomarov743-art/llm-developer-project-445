@@ -14,6 +14,7 @@ except ImportError:
     import httpx
 
 from app import main as main_module
+from app import permissions
 from app.editor import build_editor, editor_task
 from app.llm import build_agent, run_agent
 from app.orchestrator import run_turn
@@ -130,7 +131,16 @@ class AgentRunTest(unittest.IsolatedAsyncioTestCase):
 
 class WorkerCatalogTest(unittest.TestCase):
     def test_workers_receive_only_their_domain_tools(self) -> None:
-        session = SimpleNamespace(pool=FakePool())
+        session = SimpleNamespace(
+            pool=FakePool(),
+            allowlist=permissions.allowlist_from_claims(
+                {
+                    "sub": "u_4f2a",
+                    "role": "client",
+                    "scope": "tariffs:read tariffs:write charges:read",
+                }
+            ),
+        )
         with patch.object(config, "MODEL_NAME", "test-model"):
             workers = build_workers(session)
 
@@ -165,6 +175,14 @@ class OrchestratorTest(unittest.IsolatedAsyncioTestCase):
     def session(self) -> SimpleNamespace:
         return SimpleNamespace(
             session_id="sess_test",
+            user=SimpleNamespace(sub="u_4f2a"),
+            allowlist=permissions.allowlist_from_claims(
+                {
+                    "sub": "u_4f2a",
+                    "role": "client",
+                    "scope": "tariffs:read tariffs:write charges:read",
+                }
+            ),
             pool=FakePool(),
             pending_card=None,
             planner=None,

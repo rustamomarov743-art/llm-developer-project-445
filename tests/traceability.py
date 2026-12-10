@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from agents import Agent
 from mcp.shared.exceptions import MCPError
 
-from app import audit, cards
+from app import audit, cards, permissions
 from app.llm import run_agent
 from app.orchestrator import decide
 from app.wrap import wrap_mcp_tool
@@ -21,6 +21,16 @@ def reset() -> None:
     seed.seed()
     for table in ("audit_log", "llm_calls", "tool_calls"):
         db.execute(f"delete from {table}")
+
+
+def anna_allowlist() -> permissions.Allowlist:
+    return permissions.allowlist_from_claims(
+        {
+            "sub": "u_4f2a",
+            "role": "client",
+            "scope": "tariffs:read tariffs:write charges:read",
+        }
+    )
 
 
 class AuditContractTest(unittest.TestCase):
@@ -157,6 +167,7 @@ def tool_session(pool: Pool) -> SimpleNamespace:
     return SimpleNamespace(
         session_id="sess_tool",
         user=SimpleNamespace(sub="u_4f2a"),
+        allowlist=anna_allowlist(),
         pool=pool,
         trace_id="tr_session_snapshot",
         pending_card=None,
@@ -248,6 +259,7 @@ def decision_session(pool: DecisionPool) -> SimpleNamespace:
     return SimpleNamespace(
         session_id=f"test_{uuid.uuid4().hex[:12]}",
         user=SimpleNamespace(sub="u_4f2a"),
+        allowlist=anna_allowlist(),
         pending_card=None,
         trace_id="",
         pool=pool,

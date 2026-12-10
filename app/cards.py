@@ -42,12 +42,12 @@ def create(session, action: str, details: dict, view: dict) -> Card:
             "insert into pending_cards(pending_id, session_id, sub, action, details, card, expires_at)"
             " values (%s, %s, %s, %s, %s, %s, %s)",
             (
-                pending_id, session.session_id, session.user.sub, action,
+                pending_id, session.session_id, session.allowlist.sub, action,
                 _json(details), _json(view), expires,
             ),
         )
         conn.commit()
-    card = Card(pending_id, action, details, view, session.session_id, session.user.sub, expires)
+    card = Card(pending_id, action, details, view, session.session_id, session.allowlist.sub, expires)
     session.pending_card = card
     return card
 

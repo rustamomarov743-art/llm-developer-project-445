@@ -10,7 +10,7 @@ from agents import FunctionTool
 from agents.run_context import RunContextWrapper
 from mcp.shared.exceptions import MCPError
 
-from app import audit, cards
+from app import audit, cards, permissions
 from app.sessions import Session
 from app.tooling import call_tool, log_tool
 from core import config
@@ -39,9 +39,27 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
                 {"error": "bad_arguments", "detail": "аргументы — не JSON; повтори вызов по схеме"},
                 ensure_ascii=False,
             )
+        decision = permissions.admit(session.allowlist, name, args)
+        if not decision.allowed:
+            log_tool(
+                trace_id=trace_id,
+                tool=name,
+                args=args,
+                outcome="denied",
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                started_at=started_at,
+            )
+            audit.append(
+                session.allowlist.sub,
+                name,
+                "denied",
+                trace_id=trace_id,
+                session_id=session.session_id,
+                args={"tool": name},
+                detail=decision.reason,
+            )
+            return json.dumps({"error": "denied", "reason": decision.reason}, ensure_ascii=False)
         session.note(name)
-        if name.startswith("prepare_") or name == "create_ticket":
-            args["sub"] = session.user.sub
         try:
             result = await call_tool(
                 session,
@@ -65,7 +83,7 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
             }
         if name == "create_ticket" and result.get("ticket_id"):
             audit.append(
-                session.user.sub,
+                session.allowlist.sub,
                 "create_ticket",
                 "escalated",
                 trace_id=trace_id,
@@ -75,9 +93,6 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
         return json.dumps(result, ensure_ascii=False)
 
     schema = copy.deepcopy(session.pool.tool_schema(name))
-    if name.startswith("prepare_") or name == "create_ticket":
-        schema.get("properties", {}).pop("sub", None)
-        schema["required"] = [field for field in schema.get("required", []) if field != "sub"]
     return FunctionTool(
         name=name,
         description=session.pool.tool_description(name),
@@ -88,4 +103,5 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
 
 def wrap_tools(session: Session, names: list[str], *, trace_id: str = "") -> list[FunctionTool]:
     known = set(session.pool.tool_names())
-    return [wrap_mcp_tool(session, n, trace_id=trace_id) for n in names if n in known]
+    visible = set(permissions.visible_tools(session.allowlist, list(known)))
+    return [wrap_mcp_tool(session, n, trace_id=trace_id) for n in names if n in visible]

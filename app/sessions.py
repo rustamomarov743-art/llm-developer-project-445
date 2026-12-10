@@ -4,17 +4,17 @@
 доверенный клиент — выпускает у издателя токены для всех MCP-серверов
 (по одному на resource, RFC 8707) и держит открытые соединения.
 
-Сессия подключает read-MCP и action-MCP. В правах Session дополняется полями
-claims / allowlist / pep / guard_state: claims токена определяют allowlist
-(app.permissions), pep — клиент PDP (app.pep, лениво), guard_state —
-verdikt guardrail хода. Там же функция pep_of(session) — отдаёт PEP
-сессии, создавая его при первом обращении (её зовёт оркестратор и smoke).
+Сессия подключает read-MCP и action-MCP. Claims проверенного issuer-токена
+строят allowlist и определяют субъекта операций, видимые инструменты и аудит.
+Позже Session дополняется pep / guard_state; функция pep_of(session) создаёт
+PEP при первом обращении.
 """
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
 
+from app import permissions
 from core import config, db
 from core.mcpclient import McpPool
 from core.tokens import Tokens
@@ -26,6 +26,8 @@ class Session:
     user: config.User
     tokens: Tokens
     pool: McpPool
+    claims: dict
+    allowlist: permissions.Allowlist
     thread: list = field(default_factory=list)   # история планировщика
     trace: list[str] = field(default_factory=list)
     trace_id: str = ""                           # сквозной id текущего хода
@@ -46,13 +48,22 @@ async def open_session(login: str) -> Session:
         raise KeyError(f"неизвестный пользователь: {login}")
 
     tokens = Tokens(login)
+    claims = await tokens.claims("crm")
+    allowlist = permissions.allowlist_from_claims(claims)
     pool = McpPool(tokens, resource_keys=("crm", "billing", "kb", "actions"))
     await pool.connect()
 
-    session = Session(login=login, user=user, tokens=tokens, pool=pool)
+    session = Session(
+        login=login,
+        user=user,
+        tokens=tokens,
+        pool=pool,
+        claims=claims,
+        allowlist=allowlist,
+    )
     db.execute(
         "insert into sessions(session_id, login, sub) values (%s, %s, %s)",
-        (session.session_id, login, user.sub),
+        (session.session_id, login, session.allowlist.sub),
     )
     SESSIONS[session.session_id] = session
     return session

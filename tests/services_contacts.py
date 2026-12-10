@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from actions.contracts import ActionError, normalize_email, normalize_phone, normalize_service
 from actions.service import execute_action, prepare_contacts_update, prepare_toggle_service
-from app import cards
+from app import cards, permissions
 from app.orchestrator import decide
 from app.workers import build_workers
 from app.wrap import wrap_mcp_tool
@@ -20,6 +20,16 @@ try:
     import httpx2 as httpx
 except ImportError:
     import httpx
+
+
+def anna_allowlist() -> permissions.Allowlist:
+    return permissions.allowlist_from_claims(
+        {
+            "sub": "u_4f2a",
+            "role": "client",
+            "scope": "tariffs:read tariffs:write charges:read",
+        }
+    )
 
 
 class InputNormalizationTest(unittest.TestCase):
@@ -164,6 +174,7 @@ class ServiceContactsExecutionTest(unittest.IsolatedAsyncioTestCase):
             session = SimpleNamespace(
                 session_id=f"test_{uuid.uuid4().hex[:12]}",
                 user=SimpleNamespace(sub="u_4f2a"),
+                allowlist=anna_allowlist(),
                 pending_card=None,
                 trace_id="",
                 pool=Pool(result),
@@ -189,21 +200,21 @@ class ExtendedActionMcpTest(unittest.IsolatedAsyncioTestCase):
         service = await self.pool.call(
             "actions",
             "prepare_toggle_service",
-            {"sub": "u_4f2a", "service": "музыка", "enabled": False},
+            {"service": "музыка", "enabled": False},
         )
         self.assertEqual(service["details"], {"service": "Музыка", "enabled": False})
 
         contacts = await self.pool.call(
             "actions",
             "prepare_contacts_update",
-            {"sub": "u_4f2a", "phone": "8 900 555-66-77", "email": "NEW@example.ru"},
+            {"phone": "8 900 555-66-77", "email": "NEW@example.ru"},
         )
         self.assertEqual(contacts["details"], {"phone": "+7 900 555-66-77", "email": "new@example.ru"})
 
         created = await self.pool.call(
             "actions",
             "create_ticket",
-            {"sub": "u_4f2a", "subject": "Нужен оператор", "note": "Помощь абоненту"},
+            {"subject": "Нужен оператор", "note": "Помощь абоненту"},
         )
         self.assertEqual(created["status"], "open")
         async with httpx.AsyncClient(trust_env=False) as client:
@@ -230,7 +241,7 @@ class ExtendedActionMcpTest(unittest.IsolatedAsyncioTestCase):
             def tool_schema(self, name: str) -> dict:
                 return {"type": "object", "properties": {}}
 
-        session = SimpleNamespace(pool=Pool())
+        session = SimpleNamespace(pool=Pool(), allowlist=anna_allowlist())
         with patch.object(config, "MODEL_NAME", "test-model"):
             workers = build_workers(session, ("tariff", "tickets"))
         tariff_tools = {tool.name for tool in workers["tariff"].tools}
@@ -257,6 +268,7 @@ class EscalationDecisionTest(unittest.IsolatedAsyncioTestCase):
         session = SimpleNamespace(
             session_id=f"test_{uuid.uuid4().hex[:12]}",
             user=SimpleNamespace(sub="u_4f2a"),
+            allowlist=anna_allowlist(),
             pending_card=None,
             trace_id="",
             pool=Pool(),
@@ -271,11 +283,11 @@ class EscalationDecisionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(session.pool.calls), 1)
         resource, name, args = session.pool.calls[0]
         self.assertEqual((resource, name), ("actions", "create_ticket"))
-        self.assertEqual(args["sub"], "u_4f2a")
+        self.assertNotIn("sub", args)
 
 
 class TicketToolBoundaryTest(unittest.IsolatedAsyncioTestCase):
-    async def test_ticket_subscriber_is_hidden_and_injected_by_wrapper(self) -> None:
+    async def test_ticket_contract_has_no_identity(self) -> None:
         class Pool:
             def __init__(self) -> None:
                 self.args = None
@@ -287,11 +299,10 @@ class TicketToolBoundaryTest(unittest.IsolatedAsyncioTestCase):
                 return {
                     "type": "object",
                     "properties": {
-                        "sub": {"type": "string"},
                         "subject": {"type": "string"},
                         "note": {"type": "string"},
                     },
-                    "required": ["sub", "subject", "note"],
+                    "required": ["subject", "note"],
                 }
 
             def resource_of(self, name: str) -> str:
@@ -304,6 +315,7 @@ class TicketToolBoundaryTest(unittest.IsolatedAsyncioTestCase):
         session = SimpleNamespace(
             session_id="test_ticket",
             user=SimpleNamespace(sub="u_4f2a"),
+            allowlist=anna_allowlist(),
             pool=Pool(),
             note=lambda name: None,
         )
@@ -312,7 +324,7 @@ class TicketToolBoundaryTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sub", tool.params_json_schema["required"])
         result = json.loads(await tool.on_invoke_tool(None, '{"subject":"Нужен оператор","note":"Помощь"}'))
         self.assertEqual(result["ticket_id"], "t_test")
-        self.assertEqual(session.pool.args["sub"], "u_4f2a")
+        self.assertNotIn("sub", session.pool.args)
 
 
 if __name__ == "__main__":

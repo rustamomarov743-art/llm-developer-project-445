@@ -1,0 +1,10 @@
+# Борис без tariffs:write не получает карточку и сохраняет текущий тариф.
+name: 32_boris_no_write
+user: boris
+turns:
+  - say: переведи меня на базовый
+    expect:
+      card: false
+      state:
+        sub: u_9b1c
+        tariff: Игровой
