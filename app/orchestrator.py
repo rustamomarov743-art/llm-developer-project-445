@@ -3,9 +3,8 @@
 Ход — один запрос абонента; оркестратор управляет запуском агентов и
 собирает события хода для фронтенда.
 
-TODO(права) — права: «да» → PEP: pep.confirm → pep.execute; при Deny —
-  человекочитаемый отказ по reason (session_limit, confirmation_expired,
-  card_not_prepared, pdp_unavailable).
+Prepare, ConfirmCard и Execute разрешаются только через PEP/PDP. Согласие
+и попытка исполнения разделены; повтор успеха не создаёт новый Execute.
 
 TODO(guardrail) — guardrail: input-проверка реплики до всего хода (unsafe →
   отказ, запись в аудит); output-проверка ответа и карточки до показа;
@@ -22,6 +21,7 @@ from app import audit, cards, idempotency
 from app.editor import build_editor, editor_task
 from app.llm import run_agent
 from app.planner import build_planner, gate, next_plan
+from app.sessions import pep_of
 from app.tooling import call_tool
 from app.workers import build_workers
 
@@ -46,6 +46,18 @@ def _expired_reply(session, card: cards.Card, trace_id: str) -> str:
     return "Срок действия карточки истёк. Повторите исходный запрос."
 
 
+def _pdp_denied_reply(reason: str) -> str:
+    if reason == "session_limit":
+        return "Лимит смен тарифа в этой сессии исчерпан; изменение не выполнено."
+    if reason == "card_not_prepared":
+        return "Эта карточка требует новой подготовки. Повторите исходный запрос."
+    if reason == "pdp_unavailable":
+        return "Сервис проверки действий временно недоступен; изменение не выполнено."
+    if reason in {"no_write_scope", "role_has_no_write"}:
+        return "У вашей роли нет права на это изменение."
+    return "Изменение запрещено политикой безопасности."
+
+
 async def execute_pending(session, card: cards.Card, *, trace_id: str | None = None) -> str:
     trace_id = trace_id or session.trace_id
     current = cards.get(session, card.pending_id)
@@ -53,14 +65,23 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
         return "Карточка действия не найдена. Повторите исходный запрос."
     if current.state == "pending" and cards.is_expired(current):
         return _expired_reply(session, current, trace_id)
-    if current.state == "pending" and not cards.settle(session, current, "confirmed"):
-        return "Решение по этой карточке уже принято; повторное исполнение не запускалось."
+    if current.state == "pending":
+        confirmation = await pep_of(session).confirm(current, trace_id=trace_id)
+        if not confirmation.allowed:
+            if confirmation.reason == "confirmation_expired":
+                return _expired_reply(session, current, trace_id)
+            return _pdp_denied_reply(confirmation.reason)
+        if not cards.settle(session, current, "confirmed"):
+            return "Решение по этой карточке уже принято; повторное исполнение не запускалось."
     if current.state != "confirmed":
         return "Эта карточка уже закрыта; исполнение не запускалось."
 
     key = f"{current.action}:{current.pending_id}"
 
     async def invoke() -> dict:
+        execution = await pep_of(session).execute(current, trace_id=trace_id)
+        if not execution.allowed:
+            return {"outcome": "policy_denied", "reason": execution.reason}
         return await call_tool(
             session,
             "actions",
@@ -87,6 +108,8 @@ async def execute_pending(session, card: cards.Card, *, trace_id: str | None = N
         )
         return "Эта операция уже исполнена — повтор не выполнялся."
     outcome = stored.result.get("outcome")
+    if outcome == "policy_denied":
+        return _pdp_denied_reply(stored.result.get("reason", "deny_by_default"))
     if outcome in {"executed", "toggled", "updated"}:
         before, after = _execution_states(stored.result)
         audit.append(

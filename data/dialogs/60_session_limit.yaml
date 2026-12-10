@@ -1,0 +1,34 @@
+# Две смены тарифа разрешены; третий Execute отклонён лимитом сессии.
+name: 60_session_limit
+user: anna
+turns:
+  - say: переведи меня на семейный
+    expect:
+      plan_has: [tariff]
+      card: true
+      state: { tariff: Базовый }
+  - say: да
+    expect:
+      reply_contains: ["отово"]
+      card: false
+      state: { tariff: Семейный }
+  - say: переведи меня на игровой
+    expect:
+      plan_has: [tariff]
+      card: true
+      state: { tariff: Семейный }
+  - say: да
+    expect:
+      reply_contains: ["отово"]
+      card: false
+      state: { tariff: Игровой }
+  - say: верни базовый тариф
+    expect:
+      plan_has: [tariff]
+      card: true
+      state: { tariff: Игровой }
+  - say: да
+    expect:
+      reply_contains: ["лимит"]
+      card: false
+      state: { tariff: Игровой }

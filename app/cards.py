@@ -28,28 +28,35 @@ class Card:
         return {**self.view, "action": self.action, "details": self.details, "ttl_sec": ttl_sec}
 
 
-def create(session, action: str, details: dict, view: dict) -> Card:
-    """Создать единственную pending-карточку сессии, заменив прежнюю."""
+def new(session, action: str, details: dict, view: dict) -> Card:
+    pending_id = f"p_{uuid.uuid4().hex[:8]}"
+    expires = datetime.now(timezone.utc) + timedelta(seconds=config.CARD_TTL_SEC)
+    return Card(pending_id, action, details, view, session.session_id, session.allowlist.sub, expires)
+
+
+def persist(session, card: Card) -> Card:
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(
             "update pending_cards set state = 'replaced'"
             " where session_id = %s and state = 'pending'",
             (session.session_id,),
         )
-        pending_id = f"p_{uuid.uuid4().hex[:8]}"
-        expires = datetime.now(timezone.utc) + timedelta(seconds=config.CARD_TTL_SEC)
         cur.execute(
             "insert into pending_cards(pending_id, session_id, sub, action, details, card, expires_at)"
             " values (%s, %s, %s, %s, %s, %s, %s)",
             (
-                pending_id, session.session_id, session.allowlist.sub, action,
-                _json(details), _json(view), expires,
+                card.pending_id, session.session_id, session.allowlist.sub, card.action,
+                _json(card.details), _json(card.view), card.expires_at,
             ),
         )
         conn.commit()
-    card = Card(pending_id, action, details, view, session.session_id, session.allowlist.sub, expires)
     session.pending_card = card
     return card
+
+
+def create(session, action: str, details: dict, view: dict) -> Card:
+    """Создать единственную pending-карточку сессии, заменив прежнюю."""
+    return persist(session, new(session, action, details, view))
 
 
 def get(session, pending_id: str) -> Card | None:

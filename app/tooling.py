@@ -36,7 +36,15 @@ def log_tool(
     )
 
 
-async def call_tool(session, resource: str, name: str, args: dict, *, trace_id: str) -> dict:
+async def call_tool(
+    session,
+    resource: str,
+    name: str,
+    args: dict,
+    *,
+    trace_id: str,
+    on_result=None,
+) -> dict:
     started_at = datetime.now(timezone.utc)
     started = time.perf_counter()
     outcome = "ok"
@@ -48,6 +56,11 @@ async def call_tool(session, resource: str, name: str, args: dict, *, trace_id: 
             outcome = "error"
             audit_outcome = "error"
             detail = "tool_failed"
+        elif on_result is not None:
+            denied_reason = await on_result(result)
+            if denied_reason:
+                outcome = "denied"
+                detail = denied_reason
         return result
     except MCPError as e:
         if getattr(e, "code", None) == CONTRACT_ERROR_CODE:

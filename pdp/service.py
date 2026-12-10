@@ -109,7 +109,10 @@ class PolicyService:
 
     def _authorize(self, s: Session, action: str, payload: dict) -> dict:
         verdict = s.authorizer.authorize_request(
-            f"Tel::Action::{action}", self._principal(s), self._resource(), payload
+            f"Tel::Action::{action}",
+            self._principal(s),
+            self._resource(),
+            {**payload, **s.subject},
         )
         decision = "Allow" if verdict == "Allow" else "Deny"
         reason = "" if decision == "Allow" else self._explain(s, action, payload)
@@ -122,7 +125,9 @@ class PolicyService:
         result = self._authorize(s, "Prepare", payload)
         if result["decision"] == "Allow":
             s.cards[payload["pending_id"]] = {
-                "action": payload.get("action"), "ts": time.monotonic(),
+                "action": payload.get("action"),
+                "details": payload.get("details"),
+                "ts": time.monotonic(),
             }
         return result
 
@@ -139,15 +144,22 @@ class PolicyService:
         s = self._session(session_id)
         pending_id = payload.get("pending_id")
         card = s.cards.get(pending_id)
-        if card is None:
+        base_reason = self._base_denial(s, payload)
+        if base_reason is not None:
+            result = {"decision": "Deny", "reason": base_reason}
+        elif card is None:
             result = {"decision": "Deny", "reason": "card_not_prepared"}
         elif time.monotonic() - card["ts"] > CARD_TTL_SEC:
             result = {"decision": "Deny", "reason": "confirmation_expired"}
+        elif card.get("action") != payload.get("action") or card.get("details") != payload.get("details"):
+            result = {"decision": "Deny", "reason": "confirmation_mismatch"}
         else:
             result = self._authorize(s, "ConfirmCard", payload)
             if result["decision"] == "Allow":
                 s.confirmations[pending_id] = {
-                    "action": payload.get("action"), "ts": time.monotonic(),
+                    "action": payload.get("action"),
+                    "details": payload.get("details"),
+                    "ts": time.monotonic(),
                 }
         _audit(s.session_id, s.subject["sub"], "ConfirmCard", result["decision"], result["reason"])
         return result
@@ -155,11 +167,26 @@ class PolicyService:
     def execute(self, session_id: str, payload: dict) -> dict:
         """Execute: решение политики (окно ConfirmCard + лимит — forbid)."""
         s = self._session(session_id)
-        s.execute_requests += 1
-        return self._authorize(s, "Execute", payload)
+        if payload.get("action") == "tariff_change":
+            s.execute_requests += 1
+        confirmation = s.confirmations.get(payload.get("pending_id"))
+        base_reason = self._base_denial(s, payload)
+        if base_reason is not None:
+            result = {"decision": "Deny", "reason": base_reason}
+        elif confirmation is None:
+            result = {"decision": "Deny", "reason": "confirmation_missing"}
+        elif (
+            confirmation.get("action") != payload.get("action")
+            or confirmation.get("details") != payload.get("details")
+        ):
+            result = {"decision": "Deny", "reason": "confirmation_mismatch"}
+        else:
+            return self._authorize(s, "Execute", payload)
+        _audit(s.session_id, s.subject["sub"], "Execute", result["decision"], result["reason"])
+        return result
 
-    def _explain(self, s: Session, action: str, payload: dict) -> str:
-        """Reason у Deny: биндинг отдаёт только строку, причину называет сервис."""
+    @staticmethod
+    def _base_denial(s: Session, payload: dict) -> str | None:
         if any(k in payload for k in IDENTITY_KEYS):
             return "identity_in_args"
         if not payload.get("guard_ok", False):
@@ -168,16 +195,29 @@ class PolicyService:
             return "role_has_no_write"
         if "tariffs:write" not in s.subject["scopes"]:
             return "no_write_scope"
+        return None
+
+    def _explain(self, s: Session, action: str, payload: dict) -> str:
+        """Reason у Deny: биндинг отдаёт только строку, причину называет сервис."""
+        base_reason = self._base_denial(s, payload)
+        if base_reason is not None:
+            return base_reason
         if action == "ConfirmCard":
             if payload.get("pending_id") not in s.cards:
                 return "card_not_prepared"
             return "confirmation_mismatch"
         if action == "Execute":
-            if s.execute_requests > TARIFF_CHANGE_LIMIT:
-                return "session_limit"
-            if payload.get("pending_id") not in s.confirmations:
+            confirmation = s.confirmations.get(payload.get("pending_id"))
+            if confirmation is None:
                 return "confirmation_missing"
-            return "confirmation_mismatch"
+            if (
+                confirmation.get("action") != payload.get("action")
+                or confirmation.get("details") != payload.get("details")
+            ):
+                return "confirmation_mismatch"
+            if payload.get("action") == "tariff_change" and s.execute_requests > TARIFF_CHANGE_LIMIT:
+                return "session_limit"
+            return "deny_by_default"
         return "deny_by_default"
 
     @staticmethod

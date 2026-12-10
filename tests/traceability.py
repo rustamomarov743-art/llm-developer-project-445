@@ -33,6 +33,17 @@ def anna_allowlist() -> permissions.Allowlist:
     )
 
 
+class AllowPep:
+    async def prepare(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def confirm(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def execute(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+
 class AuditContractTest(unittest.TestCase):
     def setUp(self) -> None:
         reset()
@@ -168,6 +179,7 @@ def tool_session(pool: Pool) -> SimpleNamespace:
         session_id="sess_tool",
         user=SimpleNamespace(sub="u_4f2a"),
         allowlist=anna_allowlist(),
+        pep=AllowPep(),
         pool=pool,
         trace_id="tr_session_snapshot",
         pending_card=None,
@@ -260,6 +272,7 @@ def decision_session(pool: DecisionPool) -> SimpleNamespace:
         session_id=f"test_{uuid.uuid4().hex[:12]}",
         user=SimpleNamespace(sub="u_4f2a"),
         allowlist=anna_allowlist(),
+        pep=AllowPep(),
         pending_card=None,
         trace_id="",
         pool=pool,

@@ -5,8 +5,9 @@
 // вместе с данными вызова. pending_id карточке присваивается до запроса
 // prepare: так событие подготовки несёт идентификатор, и «да» биндится
 // политикой к конкретной карточке. Типы — закрытые записи: лишних ключей
-// в контракте нет; identity-ключи (user_id/sub/...) отлавливает guard
-// в политике (и сервис — синтезом reason).
+// в контракте нет; identity-ключи (user_id/account/...) отлавливает guard
+// в политике (и сервис — синтезом reason). Поле sub ниже — проверенный
+// subject fact из JWT, а не identity-аргумент объекта от модели.
 namespace Tel {
     type WriteInput = {
         action: String,       // какое действие: tariff_change | service_toggle | contacts_update

@@ -6,8 +6,8 @@
 
 Сессия подключает read-MCP и action-MCP. Claims проверенного issuer-токена
 строят allowlist и определяют субъекта операций, видимые инструменты и аудит.
-Позже Session дополняется pep / guard_state; функция pep_of(session) создаёт
-PEP при первом обращении.
+PEP создаётся лениво функцией pep_of(session); guard_state принадлежит ходу
+и передаётся в PDP как guard_ok.
 """
 from __future__ import annotations
 
@@ -33,6 +33,8 @@ class Session:
     trace_id: str = ""                           # сквозной id текущего хода
     planner: object | None = None                # собирается лениво на первом ходе
     pending_card: object | None = None           # живая карточка подтверждения
+    pep: object | None = None
+    guard_state: dict = field(default_factory=lambda: {"ok": True})
     session_id: str = field(default_factory=lambda: f"sess_{uuid.uuid4().hex[:8]}")
 
     def note(self, tool: str) -> None:
@@ -71,3 +73,15 @@ async def open_session(login: str) -> Session:
 
 def get(session_id: str) -> Session | None:
     return SESSIONS.get(session_id)
+
+
+def pep_of(session):
+    if getattr(session, "pep", None) is None:
+        from app.pep import Pep
+
+        guard_state = getattr(session, "guard_state", None)
+        if guard_state is None:
+            guard_state = {"ok": True}
+            session.guard_state = guard_state
+        session.pep = Pep(session.session_id, session.claims, guard_state)
+    return session.pep

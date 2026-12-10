@@ -11,7 +11,7 @@ from agents.run_context import RunContextWrapper
 from mcp.shared.exceptions import MCPError
 
 from app import audit, cards, permissions
-from app.sessions import Session
+from app.sessions import Session, pep_of
 from app.tooling import call_tool, log_tool
 from core import config
 
@@ -60,6 +60,21 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
             )
             return json.dumps({"error": "denied", "reason": decision.reason}, ensure_ascii=False)
         session.note(name)
+        prepared_card = None
+
+        async def authorize_prepare(result: dict) -> str | None:
+            nonlocal prepared_card
+            if not result.get("ok"):
+                return None
+            candidate = cards.new(session, result["action"], result["details"], result["view"])
+            decision = await pep_of(session).prepare(candidate, trace_id=trace_id)
+            if not decision.allowed:
+                result.clear()
+                result.update({"error": "denied", "reason": decision.reason})
+                return decision.reason
+            prepared_card = cards.persist(session, candidate)
+            return None
+
         try:
             result = await call_tool(
                 session,
@@ -67,6 +82,7 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
                 name,
                 args,
                 trace_id=trace_id,
+                on_result=authorize_prepare if name.startswith("prepare_") else None,
             )
         except MCPError as e:
             data = e.data if isinstance(e.data, dict) else {}
@@ -74,11 +90,10 @@ def wrap_mcp_tool(session: Session, name: str, *, trace_id: str = "") -> Functio
                 {"error": getattr(e, "message", "tool_failed")[:60], **data},
                 ensure_ascii=False,
             )
-        if name.startswith("prepare_") and result.get("ok"):
-            card = cards.create(session, result["action"], result["details"], result["view"])
+        if prepared_card is not None:
             result = {
                 "card_created": True,
-                "card": card.public_view(config.CARD_TTL_SEC),
+                "card": prepared_card.public_view(config.CARD_TTL_SEC),
                 "next": "перескажи карточку и спроси подтверждение «да/нет»",
             }
         if name == "create_ticket" and result.get("ticket_id"):

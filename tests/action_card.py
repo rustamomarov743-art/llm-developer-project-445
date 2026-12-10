@@ -187,6 +187,17 @@ class IdempotencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts, 2)
 
 
+class AllowPep:
+    async def prepare(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def confirm(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def execute(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+
 def new_session() -> SimpleNamespace:
     return SimpleNamespace(
         session_id=f"test_{uuid.uuid4().hex[:12]}",
@@ -199,6 +210,7 @@ def new_session() -> SimpleNamespace:
             }
         ),
         pending_card=None,
+        pep=AllowPep(),
         trace_id="",
         trace=[],
     )

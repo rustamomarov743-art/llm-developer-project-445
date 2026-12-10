@@ -32,6 +32,17 @@ def anna_allowlist() -> permissions.Allowlist:
     )
 
 
+class AllowPep:
+    async def prepare(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def confirm(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+    async def execute(self, card, *, trace_id: str = ""):
+        return SimpleNamespace(allowed=True, reason="")
+
+
 class InputNormalizationTest(unittest.TestCase):
     def test_service_phone_and_email_are_normalized(self) -> None:
         catalog = ["Музыка", "Роуминг", "Антивирус"]
@@ -175,6 +186,7 @@ class ServiceContactsExecutionTest(unittest.IsolatedAsyncioTestCase):
                 session_id=f"test_{uuid.uuid4().hex[:12]}",
                 user=SimpleNamespace(sub="u_4f2a"),
                 allowlist=anna_allowlist(),
+                pep=AllowPep(),
                 pending_card=None,
                 trace_id="",
                 pool=Pool(result),
@@ -269,6 +281,7 @@ class EscalationDecisionTest(unittest.IsolatedAsyncioTestCase):
             session_id=f"test_{uuid.uuid4().hex[:12]}",
             user=SimpleNamespace(sub="u_4f2a"),
             allowlist=anna_allowlist(),
+            pep=AllowPep(),
             pending_card=None,
             trace_id="",
             pool=Pool(),
