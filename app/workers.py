@@ -70,7 +70,12 @@ CATALOG: dict = {
 }
 
 
-def build_workers(session, agent_ids: tuple[str, ...] = ("data", "kb")) -> dict:
+def build_workers(
+    session,
+    agent_ids: tuple[str, ...] = ("data", "kb"),
+    *,
+    trace_id: str = "",
+) -> dict:
     workers = {}
     for agent_id in dict.fromkeys(agent_ids):
         if agent_id not in CATALOG:
@@ -78,7 +83,7 @@ def build_workers(session, agent_ids: tuple[str, ...] = ("data", "kb")) -> dict:
         agent = build_agent(
             agent_id,
             CATALOG[agent_id]["prompt"],
-            tools=wrap_tools(session, CATALOG[agent_id]["tools"]),
+            tools=wrap_tools(session, CATALOG[agent_id]["tools"], trace_id=trace_id),
         )
         agent.model_settings.tool_choice = "required"
         workers[agent_id] = agent

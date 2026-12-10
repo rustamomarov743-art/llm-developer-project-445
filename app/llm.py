@@ -1,22 +1,14 @@
-"""Сборка агентов на модели из окружения и отдельные запуски SDK.
-
-Все агенты используют температуру 0.1, а структурированный вывод — нестрогую
-схему для совместимости с локальной моделью.
-
-TODO(аудит): в run_agent — INSERT в llm_calls: trace_id, имя агента,
-  модель, токены (result.context_wrapper.usage), латентность.
-
-TODO(failover): если llm_pool.enabled() — запуск через
-  llm_pool.run_with_failover, в llm_calls — фактический провайдер.
-"""
+"""Сборка агентов и журналируемые отдельные запуски SDK."""
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 
 from agents import Agent, AgentOutputSchema, ModelSettings, Runner
 from agents.items import ToolCallItem, ToolCallOutputItem
 
-from core import config
+from app import audit
+from core import config, db
 
 
 def build_agent(name: str, instructions: str, tools: list | None = None, output_type: type | None = None) -> Agent:
@@ -31,9 +23,63 @@ def build_agent(name: str, instructions: str, tools: list | None = None, output_
     )
 
 
-async def run_agent(agent: Agent, task: str, *, trace_id: str = "") -> dict:
+async def run_logged(
+    agent: Agent,
+    request,
+    *,
+    trace_id: str = "",
+    who: str | None = None,
+    session_id: str | None = None,
+    runner=None,
+):
+    started_at = datetime.now(timezone.utc)
     started = time.perf_counter()
-    result = await Runner.run(agent, task)
+    result = None
+    error = None
+    try:
+        result = await (runner or Runner.run)(agent, request)
+        return result
+    except Exception as e:
+        error = e
+        raise
+    finally:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        input_tokens, output_tokens = _usage(result)
+        db.execute(
+            "insert into llm_calls"
+            "(ts, trace_id, agent, model, input_tokens, output_tokens, latency_ms)"
+            " values (%s, %s, %s, %s, %s, %s, %s)",
+            (started_at, trace_id, agent.name, _model_name(agent), input_tokens, output_tokens, latency_ms),
+        )
+        if error is not None and who is not None:
+            audit.append(
+                who,
+                agent.name,
+                "error",
+                trace_id=trace_id,
+                session_id=session_id,
+                args={"agent": agent.name},
+                detail="agent_failed",
+            )
+
+
+async def run_agent(
+    agent: Agent,
+    task: str,
+    *,
+    trace_id: str = "",
+    who: str | None = None,
+    session_id: str | None = None,
+) -> dict:
+    started = time.perf_counter()
+    result = await run_logged(
+        agent,
+        task,
+        trace_id=trace_id,
+        who=who,
+        session_id=session_id,
+        runner=Runner.run,
+    )
     calls: dict[str, dict] = {}
     tools: list[dict] = []
     for item in result.new_items:
@@ -57,3 +103,16 @@ async def run_agent(agent: Agent, task: str, *, trace_id: str = "") -> dict:
         "tools": tools,
         "seconds": time.perf_counter() - started,
     }
+
+
+def _usage(result) -> tuple[int | None, int | None]:
+    usage = getattr(getattr(result, "context_wrapper", None), "usage", None)
+    if isinstance(usage, dict):
+        return usage.get("input_tokens"), usage.get("output_tokens")
+    return getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+
+
+def _model_name(agent: Agent) -> str | None:
+    if isinstance(agent.model, str):
+        return agent.model
+    return getattr(agent.model, "model", None) or config.MODEL_NAME or None

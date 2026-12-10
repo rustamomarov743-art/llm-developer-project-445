@@ -122,7 +122,16 @@ class ServiceContactsExecutionTest(unittest.IsolatedAsyncioTestCase):
             "p_service",
             "service_toggle:p_service",
         )
-        self.assertEqual(toggled, {"outcome": "toggled", "service": "Музыка", "enabled": False})
+        self.assertEqual(
+            toggled,
+            {
+                "outcome": "toggled",
+                "service": "Музыка",
+                "enabled": False,
+                "before": {"service": "Музыка", "enabled": True},
+                "after": {"service": "Музыка", "enabled": False},
+            },
+        )
 
         updated = await execute_action(
             "u_4f2a",

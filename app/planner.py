@@ -9,7 +9,7 @@ from __future__ import annotations
 from agents import Agent, Runner
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from app.llm import build_agent
+from app.llm import build_agent, run_logged
 
 READ_AGENTS = ("data", "kb")
 ACTION_AGENTS = ("tariff", "tickets")
@@ -68,7 +68,22 @@ def build_planner() -> Agent:
     return build_agent("planner", PLANNER_PROMPT, output_type=Plan)
 
 
-async def next_plan(planner: Agent, history: list, message: str) -> tuple[Plan, list]:
+async def next_plan(
+    planner: Agent,
+    history: list,
+    message: str,
+    *,
+    trace_id: str = "",
+    who: str | None = None,
+    session_id: str | None = None,
+) -> tuple[Plan, list]:
     request = [*history, {"role": "user", "content": message}]
-    result = await Runner.run(planner, request)
+    result = await run_logged(
+        planner,
+        request,
+        trace_id=trace_id,
+        who=who,
+        session_id=session_id,
+        runner=Runner.run,
+    )
     return result.final_output, result.to_input_list()

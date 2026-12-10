@@ -141,6 +141,33 @@ async def execute_action(
     else:
         raise ActionError("unknown_action", f"Неизвестное действие: {action}")
     async with _client() as client:
+        before = await _execution_before(client, action, sub, details)
         response = await client.post(f"{config.STAND_URL}{endpoint}", json=payload)
         response.raise_for_status()
-    return response.json()
+    result = response.json()
+    if result.get("outcome") not in {"toggled", "updated"} or before is None:
+        return result
+    if action == "service_toggle":
+        after = {"service": result.get("service"), "enabled": result.get("enabled")}
+    else:
+        after = {field: result.get(field) for field in before}
+    return {**result, "before": before, "after": after}
+
+
+async def _execution_before(client, action: str, sub: str, details: dict) -> dict | None:
+    if action not in {"service_toggle", "contacts_update"}:
+        return None
+    response = await client.get(f"{config.STAND_URL}/mock/crm/subscriber", params={"sub": sub})
+    response.raise_for_status()
+    subscriber = response.json()
+    if action == "service_toggle":
+        service = details.get("service")
+        current = next((item for item in subscriber["services"] if item["service"] == service), None)
+        if current is None:
+            return None
+        return {"service": service, "enabled": current["enabled"]}
+    return {
+        field: subscriber.get(field)
+        for field in details
+        if field in {"phone", "email"}
+    }
